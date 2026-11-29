@@ -2,6 +2,125 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Kỳ báo cáo — "Xuất mẫu ngành" (6 file đúng y nguyên mẫu, import trực tiếp) + "Nhập lại bản rút gọn đã chỉnh sửa" (lịch sử chỉnh sửa round-trip với claude.ai) (2026-11-29, `qlahs-sup.html`, nhánh `main`, CHƯA merge/deploy — chỉ compile-check + test cô lập, CHƯA kiểm chứng qua UI/Supabase thật)
+
+Tiếp tục tính năng "Xuất bản rút gọn" — Dũng đưa 2 yêu cầu:
+
+**1. "Xuất mẫu ngành" — nạp số liệu THẲNG vào 6 file mẫu gốc ngành cấp, import trực tiếp.** Dũng gửi
+6 file `Import_template_Bieu_{10238,10239,10242,10173,10302,10088}.xlsx` (đúng 6 biểu đã có trong
+"bản rút gọn": 02/03/07/10/4/13), xác nhận ("qua AskUserQuestion") **phải khớp Y NGUYÊN cấu trúc**
+(tên sheet, tiêu đề, merge...) mới import được, không chỉ cần đúng cột/số liệu.
+
+Đã dump + đối chiếu CHI TIẾT cả 6 file (tay, bằng script Python/openpyxl trong scratchpad, không
+commit) với dữ liệu app hiện có — kết luận quan trọng: **Biểu 02/03/07 (10238/10239/10242) khớp Y
+NGUYÊN 1:1** (cùng số dòng — 396/150/409 — cùng nhãn "Mã dòng", cột C="Số liệu") với `BIEU2_ROWS`/
+`BIEU3_ROWS`/`BIEU7_ROWS` đã có sẵn trong code; **Biểu 10/4/13 (10173/10302/10088) dùng tên sheet
+CỐ ĐỊNH "Sheet1"/"Sheet2"** (Sheet2 = bảng tra mã điều luật→tên tội danh, 807 dòng, GIỐNG NHAU ở cả
+3 file) — và cột dữ liệu (thứ tự A..BT/AF/BK) **khớp 1:1 vị trí** với 3 sheet "B10 nhập ngành"/
+"Biểu 4"/"Biểu 13" app đã dựng từ 2026-09-29 (xem mục cũ "Biểu B10 khớp 29 quy tắc..."/"Biểu 4..."/
+"Biểu 13...") — nghĩa là KHÔNG cần tính lại gì, chỉ cần CHÉP đúng giá trị đã có sang đúng vị trí của
+file mẫu gốc. 3 file "Sheet1" không gộp chung được 1 workbook (trùng tên) ⇒ **xuất 6 FILE RIÊNG**
+(tải xuống lần lượt), đặt tên theo đúng số hiệu ngành (`Import_template_Bieu_10238_<kỳ>.xlsx`...).
+
+**Thiết kế: dùng CHÍNH 6 file blank Dũng gửi làm nền (base), chỉ GHI GIÁ TRỊ vào ô cần, không đụng
+gì khác** (tiêu đề/merge/Sheet2/dòng chữ ký) — AN TOÀN hơn hẳn việc dựng lại từ đầu bằng code (merge
+3 tầng 72 cột rất dễ sai, lịch sử file này đã nhiều lần bug kiểu "sheet copy lệch cột"). 6 file
+nhúng **base64 trong 1 `<script>` thường** (không qua Babel, đặt ngay sau script CDN
+`@supabase/supabase-js`, ~253KB text — file `.html` tăng từ 1.57MB lên 1.82MB) thành
+`window.MAU_NGANH_FILES = {b2,b3,b7,b10,b4,b13}` — giữ đúng nguyên tắc "1 file HTML duy nhất", vẫn
+mở thẳng bằng trình duyệt không cần asset ngoài.
+
+**Vấn đề kỹ thuật cốt lõi đã giải quyết — số dòng dữ liệu của file mẫu KHÁC số dòng app cần (mẫu
+blank chỉ có 6 dòng mẫu sẵn cho B10/13, B4 không có dòng mẫu nào cả)**: dùng `ws.duplicateRow(row,
+count, true)` (THÊM — tự dịch đúng merge/dòng "Tổng số"/dòng chữ ký phía DƯỚI xuống theo, đã kiểm
+chứng bằng `exceljs@4.4.0` THẬT — đúng bản CDN app dùng — trên chính 2 file 10173/10088 qua script
+Node độc lập trong scratchpad, có cả case GROW 6→26 dòng và SHRINK 6→3 dòng) hoặc `ws.spliceRows`
+(BỚT, xoá hẳn không chèn gì). Phát hiện phụ lúc kiểm chứng: cả 2 file mẫu B10/B13 có vài merge "lạc"
+bên trong vùng mẫu tưởng là thuần dữ liệu (VD `AP9:AQ9` ở B10, `BG11:BK11` ở B13) — nhiều khả năng
+là artefact copy-paste khi ngành tạo mẫu, không phải lỗi của app — chọn dòng "sạch" (không dính
+merge lạ) làm nguồn `duplicateRow` để không nhân bản lỗi đó ra nhiều dòng, 1-2 ô bị ảnh hưởng ở
+đúng vị trí gốc (nếu rơi đúng dòng đó) được coi là chấp nhận được, không mất thời gian unmerge.
+
+Hàm mới: `b64ThanhU8`/`taiMauNganhGoc` (giải mã base64→nạp ExcelJS), `thayTokenNgayMauNganh` (thay
+token `[ngayBatDau]`... bằng ngày thật của kỳ — chỉ áp dụng ở các file CÓ token dạng `[...]`, file
+nào ghi khoảng trắng/dấu "…" thì bỏ qua, giữ y nguyên), `dieuChinhSoDongMauNganh` (grow/shrink),
+`chepHangMauNganh` (copy giá trị đã resolve công thức qua `giaTriOExcel`, cùng cột), và
+`xuatMauNganhFiles({wbDay, ky, soDongB10, soDongB4, soDongB13})` — đọc trực tiếp từ các sheet ĐÃ
+TÍNH SẴN trong `wbDay` ("Biểu 2"/"Biểu 3"/"B10 nhập ngành"/"Biểu 4"/"Biểu 13"), KHÔNG tính lại gì.
+Tách riêng `tinhBieu7TuBieu2(so)` khỏi `xuatFileRutGon` (dùng chung cho cả 2 nút, tránh lệch công
+thức giữa "bản rút gọn" và "mẫu ngành"). **CỐ Ý KHÔNG đưa vào đây** phần ước tính khám nghiệm hiện
+trường của Biểu 2 (mã 162-184, tỉ lệ giả định 0.12/0.4... — xem `xuatFileRutGon`) — không phù hợp
+nộp thẳng cho ngành mà chưa qua Dũng rà. Nút mới "⬇ Xuất mẫu ngành (import trực tiếp)" (màu xanh lá,
+cạnh "Xuất bản rút gọn") trong `KyChiTietModal`.
+
+**Đã kiểm chứng bằng Node + exceljs thật (không phải mock), DÙNG CHÍNH 6 FILE MẪU GỐC Dũng gửi**:
+trích `vm.runInContext` nguyên văn toàn bộ hàm mới từ `qlahs-sup.html` (không viết lại logic), dựng
+`wbDay` giả lập đủ 5 sheet nguồn, gọi `xuatMauNganhFiles` thật — 20/20 assertion PASS: cả 6 file
+sinh đúng tên/kích thước hợp lý; Biểu 02 ghi đúng giá trị (kể cả số 0 THẬT, bỏ qua đúng dòng tiêu đề
+mục/dòng chưa có dữ liệu — không xoá nội dung mẫu gốc); Biểu 07 suy đúng từ Biểu 02; Biểu 10 GROW
+6→23 dòng dịch đúng dòng "Tổng số" + chữ ký + SUM đúng + token ngày thay đúng + Sheet2 807 dòng
+KHÔNG đụng; Biểu 4 ghi đúng từ dòng 9 (không có dòng mẫu sẵn); Biểu 13 SHRINK 6→3 dòng dịch đúng
+chữ ký lên trên. Mở lại 1 file xuất thử bằng script dump — cấu trúc/merge/tiêu đề giữ nguyên y hệt
+mẫu gốc (`A3:A430` max_row không đổi, 2 merge tiêu đề không đổi), chỉ cột C có số. **CHƯA import
+THẬT vào phần mềm ngành** (không có quyền truy cập hệ thống đó) — Dũng cần tự thử trên
+`qlahs-sup.web.app` sau khi deploy: xuất 1 kỳ, mở từng file bằng Excel xác nhận đúng số liệu, rồi
+thử import thật vào phần mềm ngành trước khi tin tưởng dùng cho báo cáo chính thức.
+
+**2. "Nhập lại bản rút gọn đã chỉnh sửa" — round-trip chỉnh sửa/ghi chú qua claude.ai, giữ lịch sử
+trong CHÍNH file.** Dũng: tải "bản rút gọn" về → đưa lên claude.ai (phiên khác, KHÔNG phải phiên
+này) sửa/bổ sung số liệu + ghi chú → tải file đã sửa lên lại app. Xác nhận qua AskUserQuestion:
+**CHỈ ghi nhớ/đối chiếu, KHÔNG đổi số liệu báo cáo** (giữ đúng nguyên tắc #1 — log vẫn là nguồn sự
+thật duy nhất); và **cần 1 FILE mang theo lịch sử chỉnh sửa** (không chỉ lưu trong DB) để lần sau
+đưa vào claude.ai (phiên khác/sau này), claude biết được lịch sử mà làm đúng, không làm lại/mâu
+thuẫn với các lần sửa trước.
+
+**Thiết kế**: `xuatFileRutGon` (dùng chung cho cả nút "Xuất bản rút gọn" lẫn tính năng so sánh ở
+dưới) thêm 2 param `taiXuong=true`/`lichSuCu=[]`, và thêm sheet MỚI **"Ghi chú & Lịch sử chỉnh
+sửa"** (luôn ở cuối file) — liệt kê TOÀN BỘ lịch sử cũ (từ `kybaocao.lichSuChinhSuaRutGon`, mỗi
+dòng: Thời điểm/Người/Biểu/Mã dòng-Điều luật/Giá trị hệ thống tính/Giá trị đã sửa/Ghi chú) + 15 dòng
+TRỐNG cuối sheet cho Dũng/Claude gõ ghi chú MỚI. Quy ước nhận diện "dòng MỚI" khi nhập lại: **cột
+"Thời điểm" còn TRỐNG** (dòng lịch sử cũ luôn có giá trị đó, không đụng tới).
+
+Nút mới **"📥 Nhập lại bản rút gọn đã chỉnh sửa"** (màu hổ phách, dưới hàng nút xuất) → chọn file →
+`nhapBanRutGonDaSua(file, ky, kyTruoc, bcXuat, chiTinhLanDauB10, boQuayVong)`:
+1. Đọc file đã tải lên qua ExcelJS (`file.arrayBuffer()` → `Uint8Array` → `.xlsx.load()`).
+2. **Tự TÍNH LẠI** "bản rút gọn hệ thống tính" NGAY LÚC NHẬP (gọi lại `xuatBaoCaoThangExcel(...,
+   {rutGon:true, taiXuong:false})`, ĐÚNG cùng `boQuayVong`/`chiTinhLanDauB10` Dũng đang để trên màn
+   hình lúc xuất file gốc — để không báo "khác" giả do 2 cách tính khác nhau) — CỐ Ý không dùng số
+   đã lưu từ lúc xuất (nếu dữ liệu vụ án đổi giữa 2 lần, "Giá trị hệ thống tính" ghi lại là số MỚI
+   NHẤT, để Dũng biết ngay có thay đổi ngoài dự kiến).
+3. `soSanhRutGon(wbTinh, wbSua)` — so 6 sheet Biểu 02/03/10/4/7/13 (3 sheet "DS..."/"Đối chiếu lệch"
+   là tham khảo, không so): Biểu 02/03/07 so theo **Mã dòng** (danh sách cố định, luôn khớp số
+   dòng); Biểu 10/4/13 so theo **VỊ TRÍ dòng** (cùng 1 lần tính, thứ tự điều luật ổn định) — nếu số
+   dòng 2 bên KHÁC NHAU (dữ liệu vụ án đổi giữa 2 lần tải) thì **KHÔNG tự so từng ô** (dễ lệch dòng,
+   báo sai), chỉ cảnh báo rõ.
+4. `locGhiChuMoiRutGon(wsGc)` — đọc các dòng ghi chú MỚI (cột Thời điểm trống) trong sheet "Ghi chú
+   & Lịch sử chỉnh sửa" của file tải lên.
+5. Gộp (3)+(4) thành 1 "round" mới, lưu vào `kybaocao.lichSuChinhSuaRutGon` (cột MỚI, jsonb, mảng
+   các round — xem `supabase/add_lich_su_chinh_sua_rut_gon_2026-11-29.sql`, **CHƯA CHẠY lên
+   Supabase thật**, phiên này không có mật khẩu DB). Không có gì mới (0 thay đổi + 0 ghi chú) thì
+   KHÔNG ghi gì (tránh round rỗng tích luỹ vô ích).
+
+**Đã kiểm chứng bằng Node + exceljs thật** (trích `vm.runInContext` nguyên văn `soSanhRutGon`/
+`locGhiChuMoiRutGon` từ file thật) — 12/12 assertion: Biểu 02 phát hiện đúng ô đổi (kể cả 0→số thật,
+bỏ qua ô không đổi), Biểu 10 so đúng theo vị trí khi số dòng khớp, **đúng cảnh báo (không tự so sai
+dòng) khi số dòng lệch**; `locGhiChuMoiRutGon` lọc đúng dòng MỚI, bỏ đúng dòng lịch sử cũ/dòng trống
+hoàn toàn. Riêng kiểm tra TÍNH CHẤT QUAN TRỌNG NHẤT của round-trip — sheet "Ghi chú & Lịch sử chỉnh
+sửa" KHÔNG tự lặp lại/tích luỹ vô hạn qua nhiều vòng xuất→sửa→nhập→xuất lại — đã viết riêng 1 test
+mô phỏng ĐỦ 2 vòng (xuất lần 1 → đọc lại, xác nhận 0 ghi chú "mới" giả → giả lập Claude gõ thêm 1
+dòng → đọc lại, xác nhận đúng phát hiện 1 dòng mới → gộp vào lịch sử, xuất lần 2 → đọc lại, xác
+nhận LẠI VỀ 0 ghi chú "mới" dù giờ sheet có đủ 3 dòng lịch sử) — 6/6 assertion PASS.
+
+**CHƯA làm/CHƯA kiểm chứng (quan trọng, cần làm trước khi tin tưởng dùng)**: (1) **chưa chạy
+migration `add_lich_su_chinh_sua_rut_gon_2026-11-29.sql` lên Supabase thật** — cần Dũng tự chạy qua
+Supabase Dashboard SQL Editor hoặc cấp mật khẩu DB; thiếu bước này, nút "Nhập lại..." sẽ lỗi ngay
+khi ghi (`lichSuChinhSuaRutGon` không tồn tại trên bảng thật — RPC `batch_commit`/`.update()` thường
+không whitelist riêng field như `batch()`, nhưng cột PHẢI tồn tại trước mới ghi được); (2) **chưa
+test qua UI/Supabase thật toàn bộ luồng** (xuất → sửa tay 1 file → nhập lại → xem lịch sử tích
+luỹ đúng trên `qlahs-sup.web.app`) — không có tài khoản đăng nhập trong phiên này; (3) **chưa
+merge/deploy** nhánh này (vẫn đang trên `main` cục bộ, chưa push) — theo đúng thứ tự: chạy migration
+→ test UI thật → mới deploy, để tránh người dùng thật gặp lỗi ghi Postgres giữa đường.
+
 ## "Chuyên đề nhập vụ" — xuất TOÀN BỘ danh sách (không giới hạn ngưỡng), chia theo vụ đích + cột "Nhập vào kỳ báo cáo" (2026-11-22, `qlahs-sup.html`, nhánh `xuat-day-du-nhap-vu`, ĐÃ merge vào `main` + push + DEPLOY `qlahs-sup.web.app` VÀ `qlahsp2.web.app` (production) — chỉ compile-check, CHƯA kiểm chứng qua UI thật)
 
 Dũng yêu cầu 1 danh sách TOÀN BỘ vụ án đã "Nhập vụ", ghi chú rõ vụ nào là vụ đích — lúc bắt tay làm

@@ -102,7 +102,9 @@ create table "kybaocao" (
   -- 3 cột dưới đây phát hiện qua export dữ liệu thật (Phase 4) — bỏ sót ở audit text-based ban đầu.
   "nguoiTao"         text,                     -- chỉ có ở kỳ tạo qua "Mở kỳ mới" (không phải lưu trữ)
   "thoiDiemTao"      timestamptz,
-  "ngayKetThuc"      timestamptz               -- ngày kết thúc kỳ (khác "ngayChot" — ngày CHỐT sau khi kết thúc)
+  "ngayKetThuc"      timestamptz,              -- ngày kết thúc kỳ (khác "ngayChot" — ngày CHỐT sau khi kết thúc)
+  "lichSuChinhSuaRutGon" jsonb not null default '[]'  -- lịch sử nhập lại bản rút gọn đã chỉnh sửa
+                                                -- (add_lich_su_chinh_sua_rut_gon_2026-11-29.sql)
 );
 create index "kybaocao_trangThai_idx" on "kybaocao" ("trangThai");
 
