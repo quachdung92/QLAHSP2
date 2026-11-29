@@ -14223,12 +14223,53 @@ async function taiXuongWb(wb, tenFile) {
 
 // `soDongB10`/`soDongB4` = b10Rows.length (B4 ĐỒNG BỘ thứ tự b10Rows, xem comment ở sheet "Biểu 4"),
 // `soDongB13` = b13RowsCount (sống sót qua try/catch của khối dựng sheet Biểu 13).
-async function xuatMauNganhFiles({ wbDay, ky, soDongB10, soDongB4, soDongB13 }) {
+// Đọc "giá trị đã sửa MỚI NHẤT" từ lichSuChinhSuaRutGon — dùng khi Dũng tick "Dùng số đã chỉnh sửa
+// (nếu có)" lúc xuất mẫu ngành (2026-11-29, theo yêu cầu — mặc định hệ thống KHÔNG dùng, chỉ áp khi
+// bật rõ). Khoá theo đúng cấu trúc `dong` mà soSanhRutGon đã ghi: list-style (Biểu 02/03/7) ghi
+// "Mã {md} — ..." → khoá md; bảng theo điều luật (Biểu 10/4/13) ghi "{điều luật} / cột {c}" → khoá
+// (điều luật, cột — "điều luật" ở đây = `extractSoDieu(row.D)`, GIỐNG NHAU ở cả sheet "bản rút gọn"
+// dùng để so sánh LẪN "B10 nhập ngành"/"Biểu 4"/"Biểu 13" dùng để xuất mẫu ngành, nên so khớp
+// nguyên văn chuỗi là đủ, không cần chuẩn hoá thêm). Entry KHÔNG có `sau` (chỉ là ghi chú tay, chưa
+// từng có 1 lần hệ thống/Dũng thực sự so khác số) bị bỏ qua — không áp "" làm giá trị số. Round SAU
+// ghi đè round TRƯỚC nếu trùng khoá (lichSuCu đã xếp theo thứ tự thời gian tăng dần).
+function dungGhiDeTuLichSu(lichSuCu) {
+  const ghiDeDanhSach = {}; // "Biểu 02"/"Biểu 03"/"Biểu 7" -> Map<md, giaTriDaSua>
+  const ghiDeBang = {};     // "Biểu 10"/"Biểu 4"/"Biểu 13" -> Map<dieuLuat, Map<cot, giaTriDaSua>>
+  (lichSuCu || []).forEach(round => {
+    (round.danhSach || []).forEach(d => {
+      if (d.sau === "" || d.sau === null || d.sau === undefined) return;
+      const mMd = /^Mã (\d+)\b/.exec(d.dong || "");
+      if (mMd) { (ghiDeDanhSach[d.bieu] ||= new Map()).set(parseInt(mMd[1], 10), d.sau); return; }
+      const mBang = /^(.*) \/ cột (\d+)$/.exec(d.dong || "");
+      if (mBang) {
+        const m1 = (ghiDeBang[d.bieu] ||= new Map());
+        if (!m1.has(mBang[1])) m1.set(mBang[1], new Map());
+        m1.get(mBang[1]).set(parseInt(mBang[2], 10), d.sau);
+      }
+    });
+  });
+  return { ghiDeDanhSach, ghiDeBang };
+}
+
+// `lichSuCu`/`dungGiaTriDaSua`: tick "Dùng số đã chỉnh sửa (nếu có)" ở Kỳ báo cáo — mặc định TẮT
+// (6 file luôn dùng số hệ thống tự tính, đúng hành vi gốc). BẬT thì ô nào đã có trong lịch sử
+// chỉnh sửa (từ "Nhập lại bản rút gọn đã chỉnh sửa") dùng giá trị đã sửa thay số hệ thống — tô vàng
+// nhạt (FILL_DA_SUA) để Dũng biết ngay ô nào là số đã sửa tay khi mở file.
+async function xuatMauNganhFiles({ wbDay, ky, soDongB10, soDongB4, soDongB13, lichSuCu = [], dungGiaTriDaSua = false }) {
   const ten = ky.tenKy.replace(/[\/\s]/g, "_");
   const canhBao = [];
+  const { ghiDeDanhSach, ghiDeBang } = dungGiaTriDaSua ? dungGhiDeTuLichSu(lichSuCu) : { ghiDeDanhSach: {}, ghiDeBang: {} };
+  const FILL_DA_SUA = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFEF3C7" } };
+  // ExcelJS CHIA SẺ 1 object style cho nhiều ô có kiểu dáng giống nhau (mẫu gốc tô y hệt cho cả
+  // khối dữ liệu) — gán thẳng `cell.fill = FILL_DA_SUA` sẽ MUTATE object đó, làm tô vàng LAN sang
+  // MỌI ô khác đang dùng chung style (đã kiểm chứng thật bằng exceljs 4.4.0 trên chính file mẫu
+  // 10238 — 1 lần gán lan ra toàn bộ dòng data phía dưới). Phải CLONE style trước khi gán.
+  const tomVangOTuyChinh = (cell) => {
+    cell.style = { ...JSON.parse(JSON.stringify(cell.style)), fill: FILL_DA_SUA };
+  };
 
   // ---- Biểu 02 (10238) / Biểu 03 (10239) — danh sách cố định, chỉ ghi cột C theo Mã dòng ----
-  async function xuatDanhSachCoDinh(key, tenSheetMau, srcSheetTen, maLoai) {
+  async function xuatDanhSachCoDinh(key, tenSheetMau, srcSheetTen, maLoai, tenBieuLichSu) {
     const srcWs = wbDay.getWorksheet(srcSheetTen);
     if (!srcWs) { canhBao.push(`Thiếu sheet "${srcSheetTen}" — bỏ qua Biểu ${maLoai}.`); return; }
     const wb = await taiMauNganhGoc(key);
@@ -14239,18 +14280,25 @@ async function xuatMauNganhFiles({ wbDay, ky, soDongB10, soDongB4, soDongB13 }) 
       const md = parseInt(giaTriOExcel(row.getCell(2).value), 10);
       if (!isNaN(md)) dongTheoMa.set(md, rn);
     });
+    const ghiDe = ghiDeDanhSach[tenBieuLichSu];
     srcWs.eachRow((row) => {
       const md = parseInt(giaTriOExcel(row.getCell(2).value), 10);
       if (isNaN(md)) return;
-      const v = giaTriOExcel(row.getCell(3).value);
+      let v = giaTriOExcel(row.getCell(3).value);
+      let daSua = false;
+      if (ghiDe?.has(md)) { v = ghiDe.get(md); daSua = true; }
       if (v === null || v === undefined || v === "") return;
       const rn = dongTheoMa.get(md);
-      if (rn) ws.getRow(rn).getCell(3).value = v;
+      if (rn) {
+        const cell = ws.getRow(rn).getCell(3);
+        cell.value = v;
+        if (daSua) tomVangOTuyChinh(cell);
+      }
     });
     await taiXuongWb(wb, `Import_template_Bieu_${maLoai}_${ten}.xlsx`);
   }
-  await xuatDanhSachCoDinh("b2", "Biểu 02", "Biểu 2", 10238);
-  await xuatDanhSachCoDinh("b3", "Biểu 03", "Biểu 3", 10239);
+  await xuatDanhSachCoDinh("b2", "Biểu 02", "Biểu 2", 10238, "Biểu 02");
+  await xuatDanhSachCoDinh("b3", "Biểu 03", "Biểu 3", 10239, "Biểu 03");
 
   // ---- Biểu 07 (10242) — suy từ Biểu 2 (xem tinhBieu7TuBieu2), cũng danh sách cố định 409 dòng ----
   {
@@ -14265,10 +14313,34 @@ async function xuatMauNganhFiles({ wbDay, ky, soDongB10, soDongB4, soDongB13 }) 
       const wb = await taiMauNganhGoc("b7");
       const ws = wb.getWorksheet("Biểu 07");
       thayTokenNgayMauNganh(ws, ky);
+      const ghiDe = ghiDeDanhSach["Biểu 7"];
       // Mẫu: 6 dòng tiêu đề (1-6), dữ liệu từ dòng 7 ứng md=1 → dòng md+6.
-      BIEU7_ROWS.forEach(([md]) => { if (b7[md] != null) ws.getRow(md + 6).getCell(3).value = b7[md]; });
+      BIEU7_ROWS.forEach(([md]) => {
+        let v = b7[md];
+        let daSua = false;
+        if (ghiDe?.has(md)) { v = ghiDe.get(md); daSua = true; }
+        if (v == null) return;
+        const cell = ws.getRow(md + 6).getCell(3);
+        cell.value = v;
+        if (daSua) tomVangOTuyChinh(cell);
+      });
       await taiXuongWb(wb, `Import_template_Bieu_10242_${ten}.xlsx`);
     } else canhBao.push(`Thiếu sheet "Biểu 2" — bỏ qua Biểu 07.`);
+  }
+
+  // Áp ghi đè cho 1 dòng của sheet bảng theo điều luật (B10/4/13) — đọc "điều luật" ở cột 1 của
+  // CHÍNH dòng nguồn vừa chép (đã khớp đúng cột 1 giữa sheet nguồn & sheet "bản rút gọn" dùng để so
+  // sánh, xem comment dungGhiDeTuLichSu), rồi ghi đè TRỰC TIẾP lên dòng đích đã chép xong.
+  function apGhiDeBang(ghiDe, srcWs, srcRow, dstWs, dstRow) {
+    if (!ghiDe) return;
+    const dieuLuat = String(giaTriOExcel(srcWs.getRow(srcRow).getCell(1).value) ?? "");
+    const m = ghiDe.get(dieuLuat);
+    if (!m) return;
+    m.forEach((v, c) => {
+      const cell = dstWs.getRow(dstRow).getCell(c);
+      cell.value = v;
+      tomVangOTuyChinh(cell);
+    });
   }
 
   // ---- Biểu 10 (10173) — bảng theo điều luật, 72 cột (C3..C72), có dòng "Tổng số" cuối ----
@@ -14281,7 +14353,11 @@ async function xuatMauNganhFiles({ wbDay, ky, soDongB10, soDongB4, soDongB13 }) 
       thayTokenNgayMauNganh(ws, ky);
       const N = soDongB10 || 0;
       dieuChinhSoDongMauNganh(ws, 10, 6, N);
-      for (let i = 0; i < N; i++) chepHangMauNganh(srcWs, 2 + i, ws, 10 + i, 72, false);
+      const ghiDe = ghiDeBang["Biểu 10"];
+      for (let i = 0; i < N; i++) {
+        chepHangMauNganh(srcWs, 2 + i, ws, 10 + i, 72, false);
+        apGhiDeBang(ghiDe, srcWs, 2 + i, ws, 10 + i);
+      }
       // Dòng "Tổng số" (nhãn cột 1 của mẫu gốc đã tự theo đúng vị trí sau khi dịch dòng) — chép
       // nguyên dòng Tổng của sheet nguồn (hàng 2+N) vào cột 3..72, KHÔNG đụng cột 1/2.
       const rTong = 10 + N;
@@ -14299,7 +14375,11 @@ async function xuatMauNganhFiles({ wbDay, ky, soDongB10, soDongB4, soDongB13 }) 
       const ws = wb.getWorksheet("Sheet1");
       thayTokenNgayMauNganh(ws, ky);
       const N = soDongB4 || 0;
-      for (let i = 0; i < N; i++) chepHangMauNganh(srcWs, 6 + i, ws, 9 + i, 32, false);
+      const ghiDe = ghiDeBang["Biểu 4"];
+      for (let i = 0; i < N; i++) {
+        chepHangMauNganh(srcWs, 6 + i, ws, 9 + i, 32, false);
+        apGhiDeBang(ghiDe, srcWs, 6 + i, ws, 9 + i);
+      }
       await taiXuongWb(wb, `Import_template_Bieu_10302_${ten}.xlsx`);
     }
   }
@@ -14314,8 +14394,12 @@ async function xuatMauNganhFiles({ wbDay, ky, soDongB10, soDongB4, soDongB13 }) 
       thayTokenNgayMauNganh(ws, ky);
       const N = soDongB13 || 0;
       dieuChinhSoDongMauNganh(ws, 6, 6, N);
+      const ghiDe = ghiDeBang["Biểu 13"];
       // Sheet nguồn "Biểu 13" ghi Tổng ở dòng 4 (TRƯỚC data), dữ liệu từ dòng 5 (r0=5).
-      for (let i = 0; i < N; i++) chepHangMauNganh(srcWs, 5 + i, ws, 6 + i, 63, false);
+      for (let i = 0; i < N; i++) {
+        chepHangMauNganh(srcWs, 5 + i, ws, 6 + i, 63, false);
+        apGhiDeBang(ghiDe, srcWs, 5 + i, ws, 6 + i);
+      }
       await taiXuongWb(wb, `Import_template_Bieu_10088_${ten}.xlsx`);
     }
   }
@@ -16801,7 +16885,8 @@ async function xuatBaoCaoThangExcel(ky, baoCao, kyTruoc = null, dsKyGop = null, 
       taiXuong: tuyChon.taiXuong !== false, lichSuCu: tuyChon.lichSuCu || [] });
   }
   if (tuyChon.mauNganh) {
-    return await xuatMauNganhFiles({ wbDay: wb, ky, soDongB10: b10Rows.length, soDongB4: b10Rows.length, soDongB13: b13RowsCount });
+    return await xuatMauNganhFiles({ wbDay: wb, ky, soDongB10: b10Rows.length, soDongB4: b10Rows.length, soDongB13: b13RowsCount,
+      lichSuCu: tuyChon.lichSuCu || [], dungGiaTriDaSua: !!tuyChon.dungGiaTriDaSua });
   }
   const buffer = await wb.xlsx.writeBuffer();
   const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
@@ -16826,6 +16911,7 @@ function KyChiTietModal({ ky, kyTruoc, onDong }) {
   const [lichSuCu, setLichSuCu] = useState(ky.lichSuChinhSuaRutGon || []);
   const [dangNhapLai, setDangNhapLai] = useState(false);
   const [ketQuaNhapLai, setKetQuaNhapLai] = useState(null);
+  const [dungGiaTriDaSua, setDungGiaTriDaSua] = useState(false);
   const fileNhapLaiRef = useRef(null);
 
   useEffect(() => {
@@ -16844,7 +16930,7 @@ function KyChiTietModal({ ky, kyTruoc, onDong }) {
       // thức "tồn = thụ lý − giải quyết" của Biểu 2/3/10 vẫn khớp — xem locBoTraDTBSQuayVongCungKy).
       const bcXuat = boQuayVong ? locBoTraDTBSQuayVongCungKy(baoCao) : baoCao;
       const tuyChon = che === "rutgon" ? { rutGon: true, baoCaoGoc: baoCao, daBoQuayVong: boQuayVong, lichSuCu }
-        : che === "mauNganh" ? { mauNganh: true } : {};
+        : che === "mauNganh" ? { mauNganh: true, lichSuCu, dungGiaTriDaSua } : {};
       const canhBao = await xuatBaoCaoThangExcel(ky, bcXuat, kyTruoc, null, chiTinhLanDauB10, tuyChon);
       if (che === "mauNganh" && canhBao?.length) addToast(canhBao.join(" "), "error");
     } catch (err) {
@@ -16890,7 +16976,7 @@ function KyChiTietModal({ ky, kyTruoc, onDong }) {
                 {dangXuat === "rutgon" ? "Đang xuất..." : "Xuất bản rút gọn"}
               </button>
               <button onClick={() => bamXuatExcel("mauNganh")} disabled={!!dangXuat}
-                      title="Nạp số liệu THẲNG vào 6 file mẫu gốc ngành cấp (Import_template_Bieu_10238/10239/10242/10173/10302/10088.xlsx) — 6 file riêng, tải xuống lần lượt, import được trực tiếp vào phần mềm ngành, không cần copy-paste tay."
+                      title="Nạp số liệu THẲNG vào 6 file mẫu gốc ngành cấp (Import_template_Bieu_10238/10239/10242/10173/10302/10088.xlsx) — 6 file riêng, tải xuống lần lượt, import được trực tiếp vào phần mềm ngành, không cần copy-paste tay. Mặc định dùng số hệ thống tự tính — có ô tick riêng để dùng số đã chỉnh sửa (nếu đã từng 'Nhập lại...')."
                       className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50">
                 {dangXuat === "mauNganh" ? "Đang xuất 6 file..." : "⬇ Xuất mẫu ngành (import trực tiếp)"}
               </button>
@@ -16923,6 +17009,12 @@ function KyChiTietModal({ ky, kyTruoc, onDong }) {
               </span>
             )}
           </div>
+        )}
+        {baoCao && lichSuCu.length > 0 && (
+          <label className="flex items-center gap-2 mb-4 -mt-2 text-xs text-slate-600 cursor-pointer">
+            <input type="checkbox" checked={dungGiaTriDaSua} onChange={e => setDungGiaTriDaSua(e.target.checked)} />
+            Khi bấm "⬇ Xuất mẫu ngành": dùng SỐ ĐÃ CHỈNH SỬA (nếu có, từ các lần "Nhập lại...") thay cho số hệ thống tự tính ở đúng những ô đã từng sửa — tắt (mặc định) thì 6 file luôn dùng số hệ thống tự tính, không đụng gì tới số đã sửa.
+          </label>
         )}
         {loi && <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg p-3 mb-4">{loi}</div>}
         {dangTai && <div className="text-sm text-slate-400">Đang tính toán số liệu (có thể mất vài giây)...</div>}

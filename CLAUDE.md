@@ -121,6 +121,37 @@ luỹ đúng trên `qlahs-sup.web.app`) — không có tài khoản đăng nhậ
 merge/deploy** nhánh này (vẫn đang trên `main` cục bộ, chưa push) — theo đúng thứ tự: chạy migration
 → test UI thật → mới deploy, để tránh người dùng thật gặp lỗi ghi Postgres giữa đường.
 
+**Bổ sung cùng ngày — tick "Dùng số đã chỉnh sửa (nếu có)" khi xuất mẫu ngành.** Dũng hỏi lại: "Xuất
+mẫu ngành" dùng số gốc hệ thống tính hay số đã chỉnh sửa (từ "Nhập lại...")? Trả lời đúng: LUÔN dùng
+số hệ thống (thiết kế ban đầu cố ý — "chỉ ghi nhớ, không đổi số liệu"), KHÔNG có lựa chọn. Dũng xác
+nhận muốn thêm công tắc để CHỌN được. Đã thêm checkbox "Khi bấm 'Xuất mẫu ngành': dùng SỐ ĐÃ CHỈNH
+SỬA..." (mặc định TẮT — giữ nguyên hành vi gốc), chỉ hiện khi đã có ≥1 lần "Nhập lại...".
+
+**Thiết kế**: `dungGhiDeTuLichSu(lichSuCu)` parse LẠI đúng cấu trúc chuỗi `dong` mà `soSanhRutGon`
+đã ghi (list-style "Mã {md} — ..." → khoá `md`; bảng theo điều luật "{điều luật} / cột {c}" → khoá
+`(điều luật, cột)` — "điều luật" ở đây = `extractSoDieu(row.D)`, GIỐNG NHAU ở cả sheet dùng để so
+sánh lẫn sheet nguồn dùng để xuất mẫu ngành nên so khớp nguyên văn chuỗi là đủ) → trả về 2 map
+`ghiDeDanhSach`/`ghiDeBang`. `xuatMauNganhFiles` nhận thêm `lichSuCu`/`dungGiaTriDaSua` — khi BẬT,
+ô nào có trong lịch sử dùng giá trị đã sửa (round SAU ghi đè round TRƯỚC nếu trùng khoá) thay số hệ
+thống, tô vàng nhạt; ô không có trong lịch sử vẫn dùng số hệ thống như cũ. Dòng "Tổng số" của Biểu
+10 CỐ TÌNH không cộng lại theo số đã sửa (vẫn là tổng hệ thống gốc) — tránh thêm độ phức tạp tính
+lại tổng, đã ghi rõ trong code.
+
+**Bug thật phát hiện + sửa lúc viết test (không phải giả thuyết)**: gán thẳng `cell.fill =
+FILL_DA_SUA` (object hằng số dùng lại nhiều lần) làm màu vàng LAN SANG mọi ô khác trong sheet đang
+dùng CHUNG 1 style record với ô vừa gán — xác nhận bằng script Node độc lập ngay trên chính file mẫu
+10238 thật: set `.fill` cho 1 ô duy nhất, đọc lại thấy TOÀN BỘ các dòng dữ liệu phía dưới cũng bị tô
+(ExcelJS chia sẻ reference style giữa các cell "giống nhau" ở mẫu gốc, gán `.fill` MUTATE thẳng
+object đó thay vì tạo bản riêng) — đúng lớp bug "ExcelJS style sharing" đã từng gặp trước đây trong
+file này (lý do `saoSheetGiaTri` phải `JSON.parse(JSON.stringify(sc.style))` khi copy). Sửa bằng
+helper `tomVangOTuyChinh(cell)`: clone TOÀN BỘ `cell.style` hiện có qua JSON round-trip rồi mới gán
+`fill` mới vào bản clone, gán ngược lại `cell.style` — tạo style RIÊNG cho đúng 1 ô, không đụng ô
+khác. Đã kiểm chứng lại bằng Node+exceljs thật: set `.fill` 1 ô giữa 1 dải ô có cùng style gốc, xác
+nhận CHỈ đúng ô đó đổi màu, mọi ô xung quanh (cả trước/sau, cả dòng vừa `duplicateRow` ra) giữ
+nguyên — 21 assertion PASS (gồm riêng 6 assertion kiểm "không lan màu" cho cả 3 sheet dạng bảng
+theo điều luật, nơi rủi ro cao nhất vì có `duplicateRow`). Test gốc (mặc định tắt công tắc) chạy lại
+vẫn 20/20 PASS — không hồi quy.
+
 ## "Chuyên đề nhập vụ" — xuất TOÀN BỘ danh sách (không giới hạn ngưỡng), chia theo vụ đích + cột "Nhập vào kỳ báo cáo" (2026-11-22, `qlahs-sup.html`, nhánh `xuat-day-du-nhap-vu`, ĐÃ merge vào `main` + push + DEPLOY `qlahs-sup.web.app` VÀ `qlahsp2.web.app` (production) — chỉ compile-check, CHƯA kiểm chứng qua UI thật)
 
 Dũng yêu cầu 1 danh sách TOÀN BỘ vụ án đã "Nhập vụ", ghi chú rõ vụ nào là vụ đích — lúc bắt tay làm
