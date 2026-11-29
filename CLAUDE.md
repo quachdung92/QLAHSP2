@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Kỳ báo cáo — "Xuất mẫu ngành" (6 file đúng y nguyên mẫu, import trực tiếp) + "Nhập lại bản rút gọn đã chỉnh sửa" (lịch sử chỉnh sửa round-trip với claude.ai) (2026-11-29, `qlahs-sup.html`, nhánh `main`, CHƯA merge/deploy — chỉ compile-check + test cô lập, CHƯA kiểm chứng qua UI/Supabase thật)
+## Kỳ báo cáo — "Xuất mẫu ngành" (6 file đúng y nguyên mẫu, import trực tiếp) + "Nhập lại bản rút gọn đã chỉnh sửa" (lịch sử chỉnh sửa round-trip với claude.ai) + công tắc dùng số đã sửa (2026-11-29, `qlahs-sup.html`, nhánh `main`, commit `4e7f00f`+`8e3da96`, ĐÃ push + DEPLOY `qlahs-sup.web.app` VÀ `qlahsp2.web.app` (production) — chỉ compile-check + test cô lập bằng Node/exceljs thật, CHƯA kiểm chứng qua UI thật, **migration Postgres mới CHƯA chạy lên Supabase thật** — xem "CHƯA làm" cuối mục)
 
 Tiếp tục tính năng "Xuất bản rút gọn" — Dũng đưa 2 yêu cầu:
 
@@ -111,15 +111,19 @@ mô phỏng ĐỦ 2 vòng (xuất lần 1 → đọc lại, xác nhận 0 ghi ch
 dòng → đọc lại, xác nhận đúng phát hiện 1 dòng mới → gộp vào lịch sử, xuất lần 2 → đọc lại, xác
 nhận LẠI VỀ 0 ghi chú "mới" dù giờ sheet có đủ 3 dòng lịch sử) — 6/6 assertion PASS.
 
-**CHƯA làm/CHƯA kiểm chứng (quan trọng, cần làm trước khi tin tưởng dùng)**: (1) **chưa chạy
-migration `add_lich_su_chinh_sua_rut_gon_2026-11-29.sql` lên Supabase thật** — cần Dũng tự chạy qua
-Supabase Dashboard SQL Editor hoặc cấp mật khẩu DB; thiếu bước này, nút "Nhập lại..." sẽ lỗi ngay
-khi ghi (`lichSuChinhSuaRutGon` không tồn tại trên bảng thật — RPC `batch_commit`/`.update()` thường
-không whitelist riêng field như `batch()`, nhưng cột PHẢI tồn tại trước mới ghi được); (2) **chưa
-test qua UI/Supabase thật toàn bộ luồng** (xuất → sửa tay 1 file → nhập lại → xem lịch sử tích
-luỹ đúng trên `qlahs-sup.web.app`) — không có tài khoản đăng nhập trong phiên này; (3) **chưa
-merge/deploy** nhánh này (vẫn đang trên `main` cục bộ, chưa push) — theo đúng thứ tự: chạy migration
-→ test UI thật → mới deploy, để tránh người dùng thật gặp lỗi ghi Postgres giữa đường.
+**CHƯA làm/CHƯA kiểm chứng (quan trọng, cần làm trước khi tin tưởng dùng "Nhập lại...")**: (1)
+**chưa chạy migration `add_lich_su_chinh_sua_rut_gon_2026-11-29.sql` lên Supabase thật** — cần Dũng
+tự chạy qua Supabase Dashboard SQL Editor hoặc cấp mật khẩu DB; thiếu bước này, nút "Nhập lại..."
+sẽ lỗi ngay khi ghi (`lichSuChinhSuaRutGon` không tồn tại trên bảng thật — RPC `batch_commit`/
+`.update()` thường không whitelist riêng field như `batch()`, nhưng cột PHẢI tồn tại trước mới ghi
+được); (2) **chưa test qua UI/Supabase thật toàn bộ luồng** "Nhập lại..." (xuất → sửa tay 1 file →
+nhập lại → xem lịch sử tích luỹ đúng) — không có tài khoản đăng nhập trong phiên này.
+**ĐÃ commit (`4e7f00f`+`8e3da96`) + push + deploy CẢ `qlahs-sup.web.app` LẪN `qlahsp2.web.app`
+(production)** theo yêu cầu trực tiếp của Dũng — smoke test `curl` cả 2 URL ra `200`. **"Xuất bản
+rút gọn"/"Xuất mẫu ngành" (gồm cả công tắc dùng số đã sửa) KHÔNG phụ thuộc cột mới này, hoạt động
+bình thường kể cả khi chưa chạy migration** (`ky.lichSuChinhSuaRutGon` đọc `undefined` → fallback
+`[]`, không lỗi) — chỉ riêng nút "📥 Nhập lại bản rút gọn đã chỉnh sửa" sẽ báo lỗi (ghi Postgres)
+cho tới khi Dũng chạy migration ở trên.
 
 **Bổ sung cùng ngày — tick "Dùng số đã chỉnh sửa (nếu có)" khi xuất mẫu ngành.** Dũng hỏi lại: "Xuất
 mẫu ngành" dùng số gốc hệ thống tính hay số đã chỉnh sửa (từ "Nhập lại...")? Trả lời đúng: LUÔN dùng
