@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Kỳ báo cáo — "Xuất mẫu ngành" (6 file đúng y nguyên mẫu, import trực tiếp) + "Nhập lại bản rút gọn đã chỉnh sửa" (lịch sử chỉnh sửa round-trip với claude.ai) + công tắc dùng số đã sửa (2026-11-29, `qlahs-sup.html`, nhánh `main`, commit `4e7f00f`+`8e3da96`, ĐÃ push + DEPLOY `qlahs-sup.web.app` VÀ `qlahsp2.web.app` (production) — chỉ compile-check + test cô lập bằng Node/exceljs thật, CHƯA kiểm chứng qua UI thật, **migration Postgres mới CHƯA chạy lên Supabase thật** — xem "CHƯA làm" cuối mục)
+## Kỳ báo cáo — "Xuất mẫu ngành" (6 file đúng y nguyên mẫu, import trực tiếp) + "Nhập lại bản rút gọn đã chỉnh sửa" (lịch sử chỉnh sửa round-trip với claude.ai) + công tắc dùng số đã sửa (2026-11-29, `qlahs-sup.html`, nhánh `main`, commit `4e7f00f`+`8e3da96`+`d28575f`, ĐÃ push + DEPLOY `qlahs-sup.web.app` VÀ `qlahsp2.web.app` (production), migration `add_lich_su_chinh_sua_rut_gon_2026-11-29.sql` ĐÃ CHẠY THẬT lên Supabase — chỉ compile-check + test cô lập bằng Node/exceljs thật, CHƯA kiểm chứng qua UI thật với dữ liệu thực tế)
 
 Tiếp tục tính năng "Xuất bản rút gọn" — Dũng đưa 2 yêu cầu:
 
@@ -111,19 +111,23 @@ mô phỏng ĐỦ 2 vòng (xuất lần 1 → đọc lại, xác nhận 0 ghi ch
 dòng → đọc lại, xác nhận đúng phát hiện 1 dòng mới → gộp vào lịch sử, xuất lần 2 → đọc lại, xác
 nhận LẠI VỀ 0 ghi chú "mới" dù giờ sheet có đủ 3 dòng lịch sử) — 6/6 assertion PASS.
 
-**CHƯA làm/CHƯA kiểm chứng (quan trọng, cần làm trước khi tin tưởng dùng "Nhập lại...")**: (1)
-**chưa chạy migration `add_lich_su_chinh_sua_rut_gon_2026-11-29.sql` lên Supabase thật** — cần Dũng
-tự chạy qua Supabase Dashboard SQL Editor hoặc cấp mật khẩu DB; thiếu bước này, nút "Nhập lại..."
-sẽ lỗi ngay khi ghi (`lichSuChinhSuaRutGon` không tồn tại trên bảng thật — RPC `batch_commit`/
-`.update()` thường không whitelist riêng field như `batch()`, nhưng cột PHẢI tồn tại trước mới ghi
-được); (2) **chưa test qua UI/Supabase thật toàn bộ luồng** "Nhập lại..." (xuất → sửa tay 1 file →
-nhập lại → xem lịch sử tích luỹ đúng) — không có tài khoản đăng nhập trong phiên này.
-**ĐÃ commit (`4e7f00f`+`8e3da96`) + push + deploy CẢ `qlahs-sup.web.app` LẪN `qlahsp2.web.app`
-(production)** theo yêu cầu trực tiếp của Dũng — smoke test `curl` cả 2 URL ra `200`. **"Xuất bản
-rút gọn"/"Xuất mẫu ngành" (gồm cả công tắc dùng số đã sửa) KHÔNG phụ thuộc cột mới này, hoạt động
-bình thường kể cả khi chưa chạy migration** (`ky.lichSuChinhSuaRutGon` đọc `undefined` → fallback
-`[]`, không lỗi) — chỉ riêng nút "📥 Nhập lại bản rút gọn đã chỉnh sửa" sẽ báo lỗi (ghi Postgres)
-cho tới khi Dũng chạy migration ở trên.
+**ĐÃ chạy migration `add_lich_su_chinh_sua_rut_gon_2026-11-29.sql` THẬT lên Supabase (2026-11-29)**
+— Dũng cấp mật khẩu DB qua chat, chạy qua Session pooler (script Node tạm dùng package `pg` trong
+thư mục scratchpad, mật khẩu chỉ truyền qua biến môi trường lúc chạy, không ghi vào file nào, gỡ
+sạch script + package ngay sau khi xong). Xác nhận 2 lớp: (1) `information_schema.columns` qua kết
+nối Postgres trực tiếp — cột `"lichSuChinhSuaRutGon"` đúng kiểu `jsonb`, default `'[]'::jsonb`,
+`not null`; (2) `GET /rest/v1/kybaocao?select=id,lichSuChinhSuaRutGon` qua REST API thật (đường app
+dùng, anon key công khai) — `200 OK`, xác nhận `notify pgrst,'reload schema'` đã có hiệu lực, không
+còn lỗi "column not found". **Đã commit (`4e7f00f`+`8e3da96`+`d28575f`) + push + deploy CẢ
+`qlahs-sup.web.app` LẪN `qlahsp2.web.app` (production)** theo yêu cầu trực tiếp của Dũng — smoke
+test `curl` cả 2 URL ra `200`.
+
+**CHƯA làm/CHƯA kiểm chứng (còn lại, không chặn dùng — chỉ nên tự thử trước khi tin tưởng tuyệt
+đối)**: chưa test qua UI thật với dữ liệu thực tế toàn bộ luồng "Nhập lại..." (xuất → sửa tay 1
+file → nhập lại → xem lịch sử tích luỹ đúng trên `qlahs-sup.web.app`) — không có tài khoản đăng
+nhập trong phiên này, chỉ kiểm chứng được tới mức migration đã lên đúng + REST API đọc được cột
+mới. "Xuất bản rút gọn"/"Xuất mẫu ngành" (gồm công tắc dùng số đã sửa) không phụ thuộc bước test
+này, đã hoạt động đầy đủ ngay từ trước khi chạy migration.
 
 **Bổ sung cùng ngày — tick "Dùng số đã chỉnh sửa (nếu có)" khi xuất mẫu ngành.** Dũng hỏi lại: "Xuất
 mẫu ngành" dùng số gốc hệ thống tính hay số đã chỉnh sửa (từ "Nhập lại...")? Trả lời đúng: LUÔN dùng
