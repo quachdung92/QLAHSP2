@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Tìm theo Số QĐ KTVA ở 2 ô tìm còn thiếu + "Án điểm"/"Án xét xử rút kinh nghiệm" — thêm chỗ tra cứu & thống kê theo kỳ (2026-12-01, `qlahs-sup.html`, nhánh `main`, CHƯA push/deploy — chỉ compile-check qua Babel, CHƯA kiểm chứng qua UI thật, migration `add_ky_an_diem_2026-12-01.sql` ĐÃ CHẠY THẬT lên Supabase)
+## Tìm theo Số QĐ KTVA ở 2 ô tìm còn thiếu + "Án điểm"/"Án xét xử rút kinh nghiệm" — thêm chỗ tra cứu & thống kê theo kỳ (2026-12-01, `qlahs-sup.html`, nhánh `main`, commit `7d6ee9e`, ĐÃ push + DEPLOY `qlahs-sup.web.app` VÀ `qlahsp2.web.app` (production), migration `add_ky_an_diem_2026-12-01.sql` ĐÃ CHẠY THẬT lên Supabase — chỉ compile-check qua Babel + smoke test (trang tải sạch, 0 lỗi console thật), CHƯA đăng nhập/kiểm chứng qua UI thật với dữ liệu thực tế)
 
 Theo yêu cầu Dũng — 2 việc:
 
@@ -48,11 +48,15 @@ song: "Án điểm" gộp theo `kyAnDiemId`, "Án xét xử rút kinh nghiệm" 
 === "da_xet_xu"`) gộp theo `kyHoanThanh` — mỗi dòng kỳ bấm vào xổ ra danh sách vụ (dùng lại
 `KtslBangDong`/`onMoVu` có sẵn). Dữ liệu cũ trước khi có `kyAnDiemId` rơi vào nhóm "(chưa gán kỳ)".
 
-**CHƯA làm/CHƯA kiểm chứng**: chỉ compile-check qua Babel (biên dịch sạch), CHƯA đăng nhập thử qua
-UI thật (migration đã chạy xong nên không còn rủi ro "column not found") — cần: tích "Án điểm" ở
-cả 4 nơi, xác nhận `kyAnDiemId` ghi đúng kỳ hiện hành; vào tab mới, bấm "Thống kê", xác nhận ra
-đúng số theo kỳ, bấm vào 1 dòng xổ đúng danh sách, bấm "Mở vụ" mở đúng `ChiTietVuAnModal`. Cũng
-chưa push/deploy — nhánh `main` cục bộ, chưa commit.
+**Đã push + deploy CẢ `qlahs-sup.web.app` LẪN `qlahsp2.web.app` (production)** theo yêu cầu trực
+tiếp của Dũng — smoke test `curl` cả 2 URL ra `200`, mở qua trình duyệt thật xác nhận màn đăng
+nhập hiện đúng nội dung, 0 lỗi console thật (chỉ cảnh báo Babel kích thước file vô hại đã biết).
+
+**CHƯA làm/CHƯA kiểm chứng**: chỉ compile-check qua Babel + smoke test (trang tải sạch), CHƯA đăng
+nhập thử qua UI thật với dữ liệu thực tế (migration đã chạy xong nên không còn rủi ro "column not
+found") — cần: tích "Án điểm" ở cả 4 nơi, xác nhận `kyAnDiemId` ghi đúng kỳ hiện hành; vào tab mới,
+bấm "Thống kê", xác nhận ra đúng số theo kỳ, bấm vào 1 dòng xổ đúng danh sách, bấm "Mở vụ" mở đúng
+`ChiTietVuAnModal`.
 
 ## Kỳ báo cáo — "Xuất mẫu ngành" (6 file đúng y nguyên mẫu, import trực tiếp) + "Nhập lại bản rút gọn đã chỉnh sửa" (lịch sử chỉnh sửa round-trip với claude.ai) + công tắc dùng số đã sửa (2026-11-29, `qlahs-sup.html`, nhánh `main`, commit `4e7f00f`+`8e3da96`+`d28575f`, ĐÃ push + DEPLOY `qlahs-sup.web.app` VÀ `qlahsp2.web.app` (production), migration `add_lich_su_chinh_sua_rut_gon_2026-11-29.sql` ĐÃ CHẠY THẬT lên Supabase — chỉ compile-check + test cô lập bằng Node/exceljs thật, CHƯA kiểm chứng qua UI thật với dữ liệu thực tế)
 
