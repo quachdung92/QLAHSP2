@@ -1299,6 +1299,18 @@ function timSuKienKyTheoVuAn(logEvents) {
   return { suKienMoi, suKienHoanThanh, suKienVaoTruyTo, suKienVaoXetXu, suKienTraVeDieuTra, soLanTraDTBS };
 }
 
+// "Kỳ hiện hành" (2026-12-01) — dùng để tính "Án điểm": tích chọn ở kỳ nào thì tính vào kỳ đó
+// (xem cột "kyAnDiemId" mới trên vuan + mục "Án điểm / Án xét xử rút kinh nghiệm" trong CLAUDE.md).
+// Kỳ THẬT (không phải lưu trữ) đang mở; không có kỳ nào đang mở thì lấy kỳ THẬT gần nhất theo
+// ngayBatDau (dsKy đã sort desc). Cùng tinh thần mặc định kỳ của ModalXacNhanKy, nhưng là 1 hàm
+// thuần (không phải hook) để gọi được ngay lúc commit patch, không cần đợi 1 modal riêng.
+function layKyHienHanhId(dsKy) {
+  const dangMo = dsKy.find(k => k.trangThai === "dang_mo" && k.loai !== "luu_tru");
+  if (dangMo) return dangMo.id;
+  const ganNhat = dsKy.find(k => k.loai !== "luu_tru");
+  return ganNhat ? ganNhat.id : (dsKy[0]?.id || null);
+}
+
 function taoSuKien(overrides) {
   return {
     maVuAn: null, loaiSuKien: null, maBiCan: null,
@@ -1367,7 +1379,8 @@ async function tachVuAn({ vuGoc, biCanTachIds, biCanSaoChepIds, biCanList, trang
     donViThuLy: vuGoc.donViThuLy || "", dieuLuat: tinhDieuLuat(biCanVuMoi) || vuGoc.dieuLuat || "",
     coQuanThuLy: vuGoc.coQuanThuLy, trangThai: trangThaiVuMoi,
     noiChuyenDen: "", nhapVaoVu: null, vuGoc: vuGoc.id, soDemTach: 0,
-    anDiem: vuGoc.anDiem || false, uyQuyenXetXu: vuGoc.uyQuyenXetXu || "", phienToaRutKN: vuGoc.phienToaRutKN || false,
+    anDiem: vuGoc.anDiem || false, kyAnDiemId: vuGoc.anDiem ? (vuGoc.kyAnDiemId || null) : null,
+    uyQuyenXetXu: vuGoc.uyQuyenXetXu || "", phienToaRutKN: vuGoc.phienToaRutKN || false,
     // Ghi rõ tách từ vụ nào/mã nào để tiện tra cứu (2026-09-06, theo yêu cầu Dũng) — trước đây để
     // trống, không có cách nào biết nguồn gốc vụ tách ra nếu không tự lần theo field vuGoc (không
     // hiển thị ở đâu trong UI thường).
@@ -5650,7 +5663,7 @@ function NhapVuModal({ vuAn, onDong, onXong }) {
     const k = bd(tuKhoa.trim());
     const list = dsUngVien
       .filter(v => v.id !== vuAn.id && (v.trangThai === "dang_giai_quyet" || v.trangThai === "tam_dinh_chi") && !v.daXoa)
-      .filter(v => bd(hienThiMa(v)).includes(k) || bd(v.tenVu).includes(k))
+      .filter(v => bd(hienThiMa(v)).includes(k) || bd(v.tenVu).includes(k) || khopSoQdKtva(v, k))
       .slice(0, 10);
     setKetQua(list);
   }, [tuKhoa, dsUngVien, vuAn.id]);
@@ -5813,7 +5826,7 @@ function NhapVuModal({ vuAn, onDong, onXong }) {
         </div>
       )}
       {!vaoRo && <>
-      <label className="text-xs text-slate-500 block mb-1">Tìm vụ đích (theo mã vụ hoặc tên vụ)</label>
+      <label className="text-xs text-slate-500 block mb-1">Tìm vụ đích (theo mã vụ, tên vụ hoặc số QĐ KTVA)</label>
       <input value={tuKhoa} onChange={e => { setTuKhoa(e.target.value); setDichId(null); }} className={oInput + " mb-2"} />
       </>}
       {!vaoRo && ketQua.length > 0 && !dichId && (
@@ -5952,6 +5965,9 @@ function moiBiCan(id) {
 function ThemVuAnForm({ currentUser, onDong, onDaLuu }) {
   const dsCanBo = useDanhSachCanBo();
   const danhMucTD = useDanhMucToiDanh();
+  // Dùng chung cache "kybaocao:desc" (xem CLAUDE.md) — chỉ để tính "kỳ hiện hành" lúc tích "Án
+  // điểm" (layKyHienHanhId), không liên quan gì tới kỳ chọn ở ModalXacNhanKy lúc Lưu.
+  const dsKy = useCollectionCache("kybaocao:desc", () => db.collection("kybaocao").orderBy("ngayBatDau", "desc"));
   const idRef = React.useRef(1);
   const [maNganhCap, setMaNganhCap] = useState("");
   const [tenVu, setTenVu] = useState("");
@@ -6251,7 +6267,8 @@ function ThemVuAnForm({ currentUser, onDong, onDaLuu }) {
         coQuanThuLy, trangThai: capNhatKetQua ? trangThaiKetQua : (vaoRoNhap ? "da_nhap" : "dang_giai_quyet"),
         mucDoNghiemTrong,
         noiChuyenDen: "", nhapVaoVu: null, vuGoc: null, soDemTach: 0,
-        anDiem, uyQuyenXetXu: uyQuyenXetXu.trim(), phienToaRutKN, ghiChu: ghiChu.trim(),
+        anDiem, kyAnDiemId: anDiem ? layKyHienHanhId(dsKy) : null,
+        uyQuyenXetXu: uyQuyenXetXu.trim(), phienToaRutKN, ghiChu: ghiChu.trim(),
         ngayTao: now, nguoiTao: nguoiThucHien, ngayCapNhat: now, nguoiCapNhatCuoi: nguoiThucHien,
         ...tomTatBiCan(coBiCanHopLe),
         ...(capNhatKetQua ? {
@@ -6903,6 +6920,8 @@ function MenuHanhDongNhanh({ vuAn, onMoHanhDong }) {
 function SuaVuAnForm({ vuAn, onDong, onXong }) {
   const dsCanBo = useDanhSachCanBo();
   const danhMucTD = useDanhMucToiDanh();
+  // Chỉ để tính "kỳ hiện hành" lúc TÍCH "Án điểm" (layKyHienHanhId) — xem CLAUDE.md.
+  const dsKy = useCollectionCache("kybaocao:desc", () => db.collection("kybaocao").orderBy("ngayBatDau", "desc"));
   // Vụ đã hoàn thành (mọi trạng thái trừ đang giải quyết) mới cho sửa ngày/số QĐ giải quyết —
   // đây là dữ liệu Án đã giải quyết cần, thường thiếu/sai do import cũ (xem cờ
   // ngayQuyetDinhUocTinh) hoặc do hoàn thành trước khi có field riêng cho từng hình thức.
@@ -7041,6 +7060,9 @@ function SuaVuAnForm({ vuAn, onDong, onXong }) {
         dtvCbdt: dtvCbdt.trim(), donViThuLy: donViThuLy.trim(), uyQuyenXetXu: uyQuyenXetXu.trim(),
         mucDoNghiemTrong,
         anDiem, phienToaRutKN, ghiChu: ghiChu.trim(),
+        // "Án điểm" tính vào kỳ ĐƯỢC TÍCH (kỳ hiện hành) — chỉ stamp lại khi VỪA chuyển false→true,
+        // giữ nguyên kỳ cũ nếu đã tích từ trước/đang bỏ tích (xem CLAUDE.md).
+        ...(anDiem && !vuAn.anDiem ? { kyAnDiemId: layKyHienHanhId(dsKy) } : {}),
         dieuLuat: vuanToiDanh.filter(t => t.trim()).join("; ") || null,
         vuanToiDanh: vuanToiDanh.filter(t => t.trim()),
         vuanDieuLuat: vuanToiDanh.map((_, i) => vuanDieuLuat[i] || ""),
@@ -10744,6 +10766,8 @@ function ChiTietVuAnModal({ vuAnId, onDong }) {
   const [loi, setLoi] = useState("");
   const dsCanBo = useDanhSachCanBo();
   const danhMucTD = useDanhMucToiDanh();
+  // Chỉ để tính "kỳ hiện hành" lúc TÍCH "Án điểm" (layKyHienHanhId) — xem CLAUDE.md.
+  const dsKy = useCollectionCache("kybaocao:desc", () => db.collection("kybaocao").orderBy("ngayBatDau", "desc"));
 
   useEffect(() => {
     if (!vuAnId) return;
@@ -10834,6 +10858,8 @@ function ChiTietVuAnModal({ vuAnId, onDong }) {
         uyQuyenXetXu: ed.uyQuyenXetXu.trim(),
         anDiem: ed.anDiem,
         phienToaRutKN: ed.phienToaRutKN,
+        // "Án điểm" tính vào kỳ ĐƯỢC TÍCH (kỳ hiện hành) — chỉ stamp lại khi VỪA chuyển false→true.
+        ...(ed.anDiem && !vuAn.anDiem ? { kyAnDiemId: layKyHienHanhId(dsKy) } : {}),
         ghiChu: ed.ghiChu.trim(),
         ngayCapNhat: new Date(),
         nguoiCapNhatCuoi: auth.currentUser?.email || "",
@@ -20854,7 +20880,7 @@ function ManSoLuuTru({ dot, dsHoSo }) {
     const idsDaCo = new Set(dsHoSo.map(h => h.maVuAn));
     const ketQua = docs.filter(v =>
       !v.daXoa && ["tam_dinh_chi", "dinh_chi", "da_xet_xu"].includes(v.trangThai) && !idsDaCo.has(v.id)
-      && (bd(v.tenVu).includes(k) || bd(hienThiMa(v)).includes(k) || bd(v.ksvChinh).includes(k))
+      && (bd(v.tenVu).includes(k) || bd(hienThiMa(v)).includes(k) || bd(v.ksvChinh).includes(k) || khopSoQdKtva(v, k))
     ).slice(0, 15);
     setKetQuaChen(ketQua);
   };
@@ -21059,7 +21085,7 @@ function ManSoLuuTru({ dot, dsHoSo }) {
                   <tr className="bg-indigo-50/50">
                     <td colSpan={14} className="p-3">
                       <div className="text-xs text-slate-600 mb-1">Tìm vụ để chèn ngay sau số {h.nhanSo}:</div>
-                      <input value={tuKhoaChen} onChange={e => timChen(e.target.value)} placeholder="Gõ tên vụ/mã vụ/KSV..." autoFocus
+                      <input value={tuKhoaChen} onChange={e => timChen(e.target.value)} placeholder="Gõ tên vụ/mã vụ/KSV/số QĐ KTVA..." autoFocus
                              className="w-full border border-slate-300 rounded-lg px-2 py-1 text-sm mb-2" />
                       {ketQuaChen.map(v => (
                         <button key={v.id} onClick={() => chenVaoSau(v, h)}
@@ -23719,6 +23745,9 @@ function DongVuBangExcel({ vuAn, index, keo, suaVu, daMoRong, onToggleMoRong }) 
 function BangExcelModule() {
   const dsCanBo = useDanhSachCanBo();
   const danhMucTD = useDanhMucToiDanh();
+  // Chỉ để tính "kỳ hiện hành" lúc TÍCH "Án điểm" (layKyHienHanhId) — xem CLAUDE.md.
+  const dsKy = useCollectionCache("kybaocao:desc", () => db.collection("kybaocao").orderBy("ngayBatDau", "desc"));
+  const kyHienHanhId = useMemo(() => layKyHienHanhId(dsKy), [dsKy]);
   const [list, setList] = useState([]);
   const [dangTai, setDangTai] = useState(true);
   const [gioiHan, setGioiHan] = useState(500);
@@ -23767,6 +23796,12 @@ function BangExcelModule() {
 
   const suaVu = async (id, patch) => {
     try {
+      // "Án điểm" tính vào kỳ ĐƯỢC TÍCH (kỳ hiện hành) — chỉ stamp lại khi VỪA chuyển false→true
+      // (xem CLAUDE.md "Án điểm / Án xét xử rút kinh nghiệm").
+      if (patch.anDiem === true) {
+        const cur = list.find(v => v.id === id);
+        if (!cur || !cur.anDiem) patch = { ...patch, kyAnDiemId: kyHienHanhId };
+      }
       await db.collection("vuan").doc(id).update(patch);
       patchCucBo(id, patch);
     } catch (err) {
@@ -23798,6 +23833,10 @@ function BangExcelModule() {
         patch = { mucAnLoai: giaTri || null };
       } else if (field === "ngayQuyetDinh") {
         patch = { ngayQuyetDinh: giaTri, ngayQuyetDinhUocTinh: false };
+      } else if (field === "anDiem") {
+        // Cùng quy tắc stamp kỳ hiện hành như suaVu ở trên — dòng ĐÃ anDiem=true thì giữ nguyên
+        // kyAnDiemId cũ (không re-stamp khi kéo fill qua đúng dòng đó lần nữa).
+        patch = giaTri ? { anDiem: true, ...(v.anDiem ? {} : { kyAnDiemId: kyHienHanhId }) } : { anDiem: false };
       } else {
         patch = { [field]: giaTri };
       }
@@ -24916,6 +24955,34 @@ function ktslDoanVan(kq, cheDo) {
   return `${mo} ${ktslPad(kq.tongVu)} vụ/${ktslPad(kq.tongBc)} bị can. Trong đó, ${noi}.`;
 }
 
+// ---------- Khối 5: Án điểm / Án xét xử rút kinh nghiệm ----------
+// "Án điểm" tính vào kỳ ĐƯỢC TÍCH (cột "kyAnDiemId", stamp bằng kỳ hiện hành ngay lúc tick — xem
+// layKyHienHanhId), KHÔNG liên quan gì tới kỳ thụ lý/giải quyết của vụ. "Án xét xử rút kinh
+// nghiệm" tính vào kỳ XÉT XỬ XONG (dùng thẳng "kyHoanThanh" đã có sẵn, chỉ tính khi trangThai đã
+// thật sự "Đã xét xử" — vụ đánh dấu phienToaRutKN nhưng cuối cùng giải quyết kiểu khác, hoặc chưa
+// xét xử xong, thì chưa tính).
+async function ktslAnDiemRutKN() {
+  const rows = await ktslLayHet("vuan",
+    "id,maNganhCap,maNoiSinh,tenVu,trangThai,coQuanThuLy,ksvChinh,anDiem,kyAnDiemId,phienToaRutKN,kyHoanThanh,ngayQuyetDinh,soBanAn,daXoa");
+  const list = rows.filter(v => !v.daXoa);
+  const anDiemList = list.filter(v => v.anDiem);
+  const rutKNList = list.filter(v => v.phienToaRutKN && v.trangThai === "da_xet_xu");
+  const gomTheoKy = (ds, truong) => {
+    const m = new Map();
+    ds.forEach(v => {
+      const id = v[truong] || null;
+      if (!m.has(id)) m.set(id, []);
+      m.get(id).push(v);
+    });
+    return m;
+  };
+  return {
+    anDiemList, rutKNList,
+    anDiemTheoKy: gomTheoKy(anDiemList, "kyAnDiemId"),
+    rutKNTheoKy: gomTheoKy(rutKNList, "kyHoanThanh"),
+  };
+}
+
 // ---------- Giao diện ----------
 function KtslBangDong({ dong, kyTen, onMoVu, onSuaKy, gioiHan = 300 }) {
   const [hetDs, setHetDs] = useState(false);
@@ -24959,6 +25026,7 @@ function KiemTraSoLieuModule() {
   const [kqLoi, setKqLoi] = useState(null);
   const [kqBieu, setKqBieu] = useState(null);
   const [kqTd, setKqTd] = useState(null);
+  const [kqAd, setKqAd] = useState(null);
   const [moNhom, setMoNhom] = useState(null);
   const [xemVu, setXemVu] = useState(null);
   const [suaKy, setSuaKy] = useState(null);
@@ -24968,6 +25036,9 @@ function KiemTraSoLieuModule() {
   const [cheDoTd, setCheDoTd] = useState("khoi_to_moi");
   const [chiNguonMoi, setChiNguonMoi] = useState(false);
   const [kyTdChon, setKyTdChon] = useState(new Set());
+  // Khối 5 — kỳ đang mở rộng xem danh sách (null = chưa mở dòng nào)
+  const [moKyAd, setMoKyAd] = useState(null);
+  const [moKyRk, setMoKyRk] = useState(null);
 
   const chay = async (fn, set) => {
     setDang(true); setLoi(""); set(null);
@@ -24978,6 +25049,7 @@ function KiemTraSoLieuModule() {
   const onSuaKy = (sk) => setSuaKy(sk);
   const TABS = [
     ["ton", "1. Đối soát tồn"], ["loi", "2. Quét lỗi dữ liệu"], ["bieu", "3. Quy tắc Biểu 2/3/10"], ["td", "4. Thống kê theo tội danh"],
+    ["andiem", "5. Án điểm / Rút KN"],
   ];
   const chonKy = (
     <label className="text-sm text-slate-600 flex items-center gap-2">Kỳ:
@@ -24994,6 +25066,13 @@ function KiemTraSoLieuModule() {
   );
   const nhomObj = KTSL_NHOM_TOI.find(n => n.id === nhomToi);
   const dsDieu = ktslDocDsDieu(nhomToi === "tuy_chinh" ? dieuTuyChinh : nhomObj.dieu);
+  // Khối 5 — thứ tự hiển thị theo ĐÚNG thứ tự dsKy (đã sort desc theo ngayBatDau), kỳ "null" (chưa
+  // gán, dữ liệu cũ trước khi có tính năng này) luôn xếp cuối.
+  const dsKyHienThiKhoi5 = (map) => {
+    const rows = dsKy.filter(k => map.has(k.id)).map(k => [k.id, map.get(k.id)]);
+    if (map.has(null)) rows.push([null, map.get(null)]);
+    return rows;
+  };
 
   return (
     <div className="space-y-4 pb-10">
@@ -25135,6 +25214,74 @@ function KiemTraSoLieuModule() {
             {kqTd.vuToiKhac.map((x, i) => <div key={i}>• <button onClick={() => onMoVu(x.vu?.id)} className="text-indigo-600 hover:underline">{hienThiMa(x.vu)}</button> {x.vu?.tenVu} — tội chính: {x.toiChinh} — {x.soBc} bị can thuộc nhóm</div>)}
           </div>}
           <div className="text-xs text-slate-500">Vụ tính theo tội danh chính của vụ (như Biểu 10), bị can tính theo tội danh chính của từng người. Chỉ đọc điều luật BLHS 2015/2025.</div>
+        </div>)}
+      </div>)}
+
+      {khoi === "andiem" && (<div className="space-y-3">
+        <div className="text-sm text-slate-600">
+          <b>Án điểm</b> tính vào kỳ ĐƯỢC TÍCH (kỳ hiện hành lúc tích chọn "Án điểm", không phải kỳ
+          thụ lý/giải quyết của vụ). <b>Án xét xử rút kinh nghiệm</b> tính vào kỳ XÉT XỬ XONG (kỳ
+          hoàn thành với hình thức "Đã xét xử") — đánh dấu "Phiên toà rút kinh nghiệm" mà chưa xét
+          xử xong, hoặc cuối cùng giải quyết hình thức khác, thì chưa tính.
+        </div>
+        {nutChay("Thống kê", () => chay(() => ktslAnDiemRutKN(), setKqAd), false)}
+        {kqAd && (<div className="grid md:grid-cols-2 gap-4">
+          <div>
+            <div className="font-semibold text-sm mb-2">Án điểm — theo kỳ được tích ({kqAd.anDiemList.length} vụ)</div>
+            <div className="overflow-auto max-h-[480px] border border-slate-200 rounded-lg">
+              <table className="w-full text-sm">
+                <thead className="bg-slate-50 sticky top-0"><tr><th className="p-2 text-left">Kỳ</th><th className="p-2">Số vụ</th></tr></thead>
+                <tbody>
+                  {dsKyHienThiKhoi5(kqAd.anDiemTheoKy).map(([id, ds]) => (
+                    <React.Fragment key={id || "none"}>
+                      <tr className="border-t border-slate-100">
+                        <td className="p-2">
+                          <button onClick={() => setMoKyAd(moKyAd === id ? null : id)} className="text-indigo-600 hover:underline">
+                            {id ? (kyTen[id] || "(kỳ đã xoá)") : "(chưa gán kỳ)"}
+                          </button>
+                        </td>
+                        <td className="p-2 text-center font-semibold">{ds.length}</td>
+                      </tr>
+                      {moKyAd === id && (
+                        <tr><td colSpan={2} className="p-2 bg-slate-50">
+                          <KtslBangDong dong={ds.map(v => ({ maVuAn: v.id, vu: v, chiTiet: v.ksvChinh || "—" }))} kyTen={kyTen} onMoVu={onMoVu} onSuaKy={onSuaKy} />
+                        </td></tr>
+                      )}
+                    </React.Fragment>
+                  ))}
+                  {kqAd.anDiemList.length === 0 && <tr><td colSpan={2} className="p-3 text-center text-slate-400">Chưa có vụ nào đánh dấu "Án điểm".</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div>
+            <div className="font-semibold text-sm mb-2">Án xét xử rút kinh nghiệm — theo kỳ xét xử xong ({kqAd.rutKNList.length} vụ)</div>
+            <div className="overflow-auto max-h-[480px] border border-slate-200 rounded-lg">
+              <table className="w-full text-sm">
+                <thead className="bg-slate-50 sticky top-0"><tr><th className="p-2 text-left">Kỳ</th><th className="p-2">Số vụ</th></tr></thead>
+                <tbody>
+                  {dsKyHienThiKhoi5(kqAd.rutKNTheoKy).map(([id, ds]) => (
+                    <React.Fragment key={id || "none"}>
+                      <tr className="border-t border-slate-100">
+                        <td className="p-2">
+                          <button onClick={() => setMoKyRk(moKyRk === id ? null : id)} className="text-indigo-600 hover:underline">
+                            {id ? (kyTen[id] || "(kỳ đã xoá)") : "(chưa gán kỳ)"}
+                          </button>
+                        </td>
+                        <td className="p-2 text-center font-semibold">{ds.length}</td>
+                      </tr>
+                      {moKyRk === id && (
+                        <tr><td colSpan={2} className="p-2 bg-slate-50">
+                          <KtslBangDong dong={ds.map(v => ({ maVuAn: v.id, vu: v, chiTiet: `${v.soBanAn ? "Bản án " + v.soBanAn + " — " : ""}${fmtDate(v.ngayQuyetDinh)}` }))} kyTen={kyTen} onMoVu={onMoVu} onSuaKy={onSuaKy} />
+                        </td></tr>
+                      )}
+                    </React.Fragment>
+                  ))}
+                  {kqAd.rutKNList.length === 0 && <tr><td colSpan={2} className="p-3 text-center text-slate-400">Chưa có vụ nào xét xử xong với "Phiên toà rút kinh nghiệm".</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>)}
       </div>)}
 

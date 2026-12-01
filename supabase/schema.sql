@@ -157,6 +157,7 @@ create table "vuan" (
   "soBiCan"                 integer not null default 0,    -- cache, tự cập nhật qua tomTatBiCan()
   "biCanDaiDien"            text not null default '',      -- cache, tên bị can đại diện
   "anDiem"                  boolean not null default false,
+  "kyAnDiemId"              text references "kybaocao"("id"), -- kỳ hiện hành lúc tích "Án điểm" (2026-12-01)
   "uyQuyenXetXu"            text not null default '',
   "phienToaRutKN"           boolean not null default false,
   "soKetLuanDieuTra"        text,

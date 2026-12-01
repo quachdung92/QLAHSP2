@@ -2,6 +2,58 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Tìm theo Số QĐ KTVA ở 2 ô tìm còn thiếu + "Án điểm"/"Án xét xử rút kinh nghiệm" — thêm chỗ tra cứu & thống kê theo kỳ (2026-12-01, `qlahs-sup.html`, nhánh `main`, CHƯA push/deploy — chỉ compile-check qua Babel, CHƯA kiểm chứng qua UI thật, migration `add_ky_an_diem_2026-12-01.sql` ĐÃ CHẠY THẬT lên Supabase)
+
+Theo yêu cầu Dũng — 2 việc:
+
+**1. Tìm theo Số QĐ KTVA (không phân biệt hoa/thường) ở 2 ô tìm còn thiếu.** Hầu hết ô tìm kiếm
+trong app đã khớp `soQdKtva` qua `khopSoQdKtva` (case-insensitive sẵn — luôn `.toLowerCase()` cả 2
+vế, hỗ trợ cả định dạng "số-ngày" để phân biệt trùng số khác ngày) — rà lại TOÀN BỘ ô tìm (`tuKhoa`/
+`tuKhoaTim`/`tuKhoaLoc`/`tuKhoaChen`...) chỉ phát hiện đúng 2 chỗ còn sót:
+- `NhapVuModal` ("Nhập vụ" — tìm vụ đích để nhập vào) — trước chỉ khớp mã vụ/tên vụ, thêm
+  `khopSoQdKtva(v, k)`.
+- `ManSoLuuTru`'s "Chèn vào sau" (Nộp lưu kho, chèn thêm 1 vụ vào sổ đã chốt) — trước chỉ khớp tên
+  vụ/mã vụ/KSV, thêm `khopSoQdKtva(v, k)`.
+Cập nhật placeholder/nhãn 2 ô này cho đúng thực tế.
+
+**2. "Án điểm"/"Án xét xử rút kinh nghiệm" — thêm chỗ tra cứu & thống kê theo kỳ.** Trước đây 2
+field này (`anDiem`/`phienToaRutKN` trên `vuan`) chỉ là checkbox đơn — tích được, lọc được qua cột
+bool ở Bảng dữ liệu Excel, nhưng KHÔNG có cách nào biết "tích vào kỳ nào"/thống kê theo kỳ. Dũng
+xác nhận quy ước:
+- **"Án điểm"** tính vào kỳ ĐƯỢC TÍCH — kỳ hiện hành (kỳ đang mở, không phải kỳ lưu trữ) TẠI THỜI
+  ĐIỂM bấm tích checkbox, không phải kỳ thụ lý/giải quyết của vụ.
+- **"Án xét xử rút kinh nghiệm"** tính vào kỳ XÉT XỬ XONG — kỳ hoàn thành (`kyHoanThanh`, field đã
+  có sẵn trên `vuan`) của lần "Đã xét xử" gần nhất; đánh dấu "Phiên toà rút kinh nghiệm" mà vụ chưa
+  xét xử xong (hoặc cuối cùng giải quyết hình thức khác) thì CHƯA tính — không suy diễn/dự đoán.
+
+**Cột mới `vuan.kyAnDiemId`** (migration `supabase/add_ky_an_diem_2026-12-01.sql`, **ĐÃ CHẠY THẬT**
+lên Supabase — Dũng cấp mật khẩu DB qua chat, chạy qua Session pooler bằng script Node tạm dùng
+package `pg` trong thư mục scratchpad, mật khẩu chỉ truyền qua biến môi trường lúc chạy, không ghi
+vào file nào, gỡ sạch script + package ngay sau khi chạy xong. Xác nhận 2 lớp: (1)
+`information_schema.columns` qua kết nối Postgres trực tiếp — cột `"kyAnDiemId"` đúng kiểu `text`;
+(2) `GET /rest/v1/vuan?select=id,kyAnDiemId` qua REST API thật (anon key công khai) — `200 OK`,
+xác nhận `notify pgrst,'reload schema'` đã có hiệu lực, không còn lỗi "column not found") — stamp
+bằng "kỳ hiện hành" (hàm thuần mới
+`layKyHienHanhId(dsKy)`, cùng logic mặc định kỳ của `ModalXacNhanKy` nhưng là hàm thuần, không phải
+hook) ĐÚNG LÚC `anDiem` chuyển `false→true`, ở ĐỦ 4 nơi có thể tích checkbox này: `ThemVuAnForm`
+(tạo vụ mới), `SuaVuAnForm`/`ChiTietVuAnModal` (2 form sửa thông tin vụ án — chỉ stamp lại khi VỪA
+chuyển false→true, giữ nguyên kỳ cũ nếu đã tích từ trước/đang bỏ tích), và `BangExcelModule`
+(checkbox + kéo fill ở Bảng dữ liệu Excel — đặc cách trong `suaVu`/`apDungGiaTriVu`, không sửa chữ
+ký hàm chung). `tachVuAn` (tách vụ) kế thừa đúng `kyAnDiemId` của vụ gốc khi `anDiem` được kế thừa.
+**Không tự xoá `kyAnDiemId` khi bỏ tích** — vô hại vì mọi chỗ lọc đều yêu cầu `anDiem===true` song song.
+
+**Tab mới "5. Án điểm / Rút KN"** trong Cài đặt → Kiểm tra số liệu (`ktslAnDiemRutKN`, hàm mới —
+quét toàn bộ `vuan` qua `ktslLayHet` như 4 khối có sẵn, CHỈ ĐỌC) — 1 nút "Thống kê" ra 2 bảng song
+song: "Án điểm" gộp theo `kyAnDiemId`, "Án xét xử rút kinh nghiệm" (lọc `phienToaRutKN && trangThai
+=== "da_xet_xu"`) gộp theo `kyHoanThanh` — mỗi dòng kỳ bấm vào xổ ra danh sách vụ (dùng lại
+`KtslBangDong`/`onMoVu` có sẵn). Dữ liệu cũ trước khi có `kyAnDiemId` rơi vào nhóm "(chưa gán kỳ)".
+
+**CHƯA làm/CHƯA kiểm chứng**: chỉ compile-check qua Babel (biên dịch sạch), CHƯA đăng nhập thử qua
+UI thật (migration đã chạy xong nên không còn rủi ro "column not found") — cần: tích "Án điểm" ở
+cả 4 nơi, xác nhận `kyAnDiemId` ghi đúng kỳ hiện hành; vào tab mới, bấm "Thống kê", xác nhận ra
+đúng số theo kỳ, bấm vào 1 dòng xổ đúng danh sách, bấm "Mở vụ" mở đúng `ChiTietVuAnModal`. Cũng
+chưa push/deploy — nhánh `main` cục bộ, chưa commit.
+
 ## Kỳ báo cáo — "Xuất mẫu ngành" (6 file đúng y nguyên mẫu, import trực tiếp) + "Nhập lại bản rút gọn đã chỉnh sửa" (lịch sử chỉnh sửa round-trip với claude.ai) + công tắc dùng số đã sửa (2026-11-29, `qlahs-sup.html`, nhánh `main`, commit `4e7f00f`+`8e3da96`+`d28575f`, ĐÃ push + DEPLOY `qlahs-sup.web.app` VÀ `qlahsp2.web.app` (production), migration `add_lich_su_chinh_sua_rut_gon_2026-11-29.sql` ĐÃ CHẠY THẬT lên Supabase — chỉ compile-check + test cô lập bằng Node/exceljs thật, CHƯA kiểm chứng qua UI thật với dữ liệu thực tế)
 
 Tiếp tục tính năng "Xuất bản rút gọn" — Dũng đưa 2 yêu cầu:
