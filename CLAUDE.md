@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Thêm tab "Án điểm / Rút KN" ngay trong "Án đã giải quyết" (2026-12-02, `qlahs-sup.html`, nhánh `main`, CHƯA push/deploy — chỉ compile-check qua Babel)
+## Thêm tab "Án điểm / Rút KN" ngay trong "Án đã giải quyết" (2026-12-02, `qlahs-sup.html`, nhánh `main`, commit `da75c40`, ĐÃ push + DEPLOY `qlahs-sup.web.app` VÀ `qlahsp2.web.app` (production) — chỉ compile-check qua Babel + smoke test (trang tải sạch, qlahs-sup.web.app xác nhận 0 lỗi console thật), CHƯA đăng nhập kiểm chứng qua UI thật)
 
 Theo yêu cầu Dũng ngay sau khi hỏi "xem thống kê án điểm/rút kinh nghiệm ở đâu" — thống kê này lúc
 đầu chỉ nằm trong Cài đặt → Kiểm tra số liệu (công cụ audit, ít người vào), Dũng muốn có ngay trong
@@ -21,9 +21,12 @@ danh sách/`PanelDaXetXu`. Ẩn luôn hàng ô tìm kiếm/lọc KSV/lọc kỳ 
 (không áp dụng gì cho panel thống kê, để tránh hiểu nhầm là cần gõ/lọc ở đó).
 
 Đã compile-check qua `@babel/core`+`@babel/preset-react` (cài tạm trong scratchpad) — sạch, không
-lỗi cú pháp. **CHƯA push/deploy, CHƯA kiểm chứng qua UI thật** — cần: mở "Án đã giải quyết", bấm
-tab "Án điểm / Rút KN", bấm "Thống kê", xác nhận ra đúng 2 bảng y hệt bản ở Cài đặt → Kiểm tra số
-liệu; quay lại Cài đặt → Kiểm tra số liệu xác nhận tab "5. Án điểm / Rút KN" vẫn hoạt động đúng
+lỗi cú pháp. Đã mở `qlahs-sup.web.app` qua trình duyệt thật (chưa đăng nhập) — màn đăng nhập tải
+sạch, 0 lỗi console thật. Đã commit (`da75c40`) + push + deploy CẢ `qlahs-sup.web.app` LẪN
+`qlahsp2.web.app` (production) theo yêu cầu trực tiếp của Dũng — smoke test `curl` cả 2 URL ra
+`200`. **CHƯA đăng nhập kiểm chứng qua UI thật với dữ liệu thực tế** — cần: mở "Án đã giải quyết",
+bấm tab "Án điểm / Rút KN", bấm "Thống kê", xác nhận ra đúng 2 bảng y hệt bản ở Cài đặt → Kiểm tra
+số liệu; quay lại Cài đặt → Kiểm tra số liệu xác nhận tab "5. Án điểm / Rút KN" vẫn hoạt động đúng
 (không bị ảnh hưởng bởi việc tách component).
 
 ## Dòng chữ xám hướng dẫn gõ "KTVA <số>" ở mọi ô tìm kiếm + nâng cấp `khopSoQdKtva` nhận tiền tố "KTVA" (2026-12-02, `qlahs-sup.html`, nhánh `main`, ĐÃ push + DEPLOY `qlahs-sup.web.app` VÀ `qlahsp2.web.app` (production) — chỉ compile-check qua Babel, CHƯA kiểm chứng qua UI thật)
