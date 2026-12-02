@@ -8206,6 +8206,7 @@ function DanhSachPanel({ selectedId, onSelect }) {
       // quả" trong lúc chờ; kết quả khớp bị can KHÁC (không phải đại diện) hiện thêm khi tải xong.
       const dsBiCan = bicanTimKiemTheoVu[v.id] || [];
       const hit = bd(hienThiMa(v)).includes(k)
+        || bd(v.maNoiSinh).includes(k)
         || bd(v.tenVu).includes(k)
         || bd(v.dieuLuat).includes(k)
         || khopSoQdKtva(v, k)
@@ -8347,7 +8348,10 @@ function DanhSachPanel({ selectedId, onSelect }) {
                     selectedId === v.id ? "bg-indigo-50 border-l-indigo-500"
                       : i % 2 === 0 ? "bg-white border-l-transparent hover:bg-slate-50" : "bg-slate-50/70 border-l-transparent hover:bg-slate-100"
                   }`}>
-                <td className="hidden md:table-cell px-3 py-2 text-xs text-slate-500 align-top whitespace-nowrap">{hienThiMa(v)}</td>
+                <td className="hidden md:table-cell px-3 py-2 text-xs text-slate-500 align-top whitespace-nowrap">
+                  {v.maNganhCap ? (v.maNoiSinh || v.id) : hienThiMa(v)}
+                  {v.maNganhCap && <div className="text-indigo-700 font-medium">Ngành: {v.maNganhCap}</div>}
+                </td>
                 <td className="px-3 py-2 align-top">
                   <div className="font-medium text-slate-800">{v.tenVu || "(chưa đặt tên)"}
                     {v.soThuLy && (
@@ -21059,7 +21063,7 @@ function PhanCongHoSoModule() {
           const soDieu = (String(nguonDieu).match(/Điều\s*(\d+[a-zA-Z]*)/i) || [])[1] || nguonDieu;
           const ngayKt = v.ngayQdKtva ? fmtDate(v.ngayQdKtva).replace(/\//g, ".") : "";
           const qdKt = [v.soQdKtva, ngayKt].filter(Boolean).join("/");
-          const r = ws.addRow([++stt, cot === "gd" ? NHAN_GIAI_DOAN[gd] : ksv, [].concat(v.ksvHoTro || []).filter(Boolean).join(", "), v.tenVu || "", soDieu, qdKt, ten, bcs.length, "", "", "", v.maNganhCap || ""]);
+          const r = ws.addRow([++stt, cot === "gd" ? NHAN_GIAI_DOAN[gd] : ksv, [].concat(v.ksvHoTro || []).filter(Boolean).join(", "), v.tenVu || "", soDieu, qdKt, ten, bcs.length, v.lanhDaoPhuTrach || "", "", "", v.maNganhCap || ""]);
           r.eachCell({ includeEmpty: true }, (c, i) => { c.border = oVien; c.font = { size: 13 };
             c.alignment = { vertical: "top", wrapText: true, horizontal: [1, 5, 6, 8, 11].includes(i) ? "center" : "left" }; });
         });
@@ -21090,6 +21094,21 @@ function PhanCongHoSoModule() {
           const ds = dsTheoGd[gd].filter(x => x.ksv === ksv);
           if (ds.length) ghiSheet(gd, `${VIET_TAT[gd]} ${ksv}`, `ÁN TỒN ${NHAN_GIAI_DOAN[gd].toUpperCase()} — ${ksv}`, ds, "ksv");
         }));
+      }
+      // Các sheet ÁN TỒN theo LÃNH ĐẠO phụ trách — mỗi lãnh đạo 1 sheet, sắp sẵn theo tên KSV (rồi giai
+      // đoạn, tên vụ). Vụ chưa gán lãnh đạo gom vào sheet "LĐ (chưa gán)".
+      {
+        const theoLd = new Map();
+        dsVu.forEach(v => {
+          const ld = (v.lanhDaoPhuTrach || "").trim() || "(chưa gán)";
+          if (!theoLd.has(ld)) theoLd.set(ld, []);
+          theoLd.get(ld).push({ v, gd: v.coQuanThuLy, ksv: v.ksvChinh || "(chưa gán KSV)" });
+        });
+        const thuTuGd = (g) => THU_TU_GIAI_DOAN.indexOf(g);
+        [...theoLd.entries()].sort((a, b) => a[0].localeCompare(b[0], "vi")).forEach(([ld, ds]) => {
+          ds.sort((x, y) => x.ksv.localeCompare(y.ksv, "vi") || thuTuGd(x.gd) - thuTuGd(y.gd) || (x.v.tenVu || "").localeCompare(y.v.tenVu || "", "vi"));
+          ghiSheet("dieu_tra", `LĐ ${ld}`, `ÁN TỒN — LÃNH ĐẠO ${ld} (sắp theo KSV)`, ds, "ksv");
+        });
       }
       const buf = await wb.xlsx.writeBuffer();
       const url = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
