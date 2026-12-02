@@ -8232,6 +8232,7 @@ function DanhSachPanel({ selectedId, onSelect }) {
       // quả" trong lúc chờ; kết quả khớp bị can KHÁC (không phải đại diện) hiện thêm khi tải xong.
       const dsBiCan = bicanTimKiemTheoVu[v.id] || [];
       const hit = bd(hienThiMa(v)).includes(k)
+        || bd(v.maNoiSinh).includes(k)
         || bd(v.tenVu).includes(k)
         || bd(v.dieuLuat).includes(k)
         || khopSoQdKtva(v, k)
@@ -8373,7 +8374,10 @@ function DanhSachPanel({ selectedId, onSelect }) {
                     selectedId === v.id ? "bg-indigo-50 border-l-indigo-500"
                       : i % 2 === 0 ? "bg-white border-l-transparent hover:bg-slate-50" : "bg-slate-50/70 border-l-transparent hover:bg-slate-100"
                   }`}>
-                <td className="hidden md:table-cell px-3 py-2 text-xs text-slate-500 align-top whitespace-nowrap">{hienThiMa(v)}</td>
+                <td className="hidden md:table-cell px-3 py-2 text-xs text-slate-500 align-top whitespace-nowrap">
+                  {v.maNganhCap ? (v.maNoiSinh || v.id) : hienThiMa(v)}
+                  {v.maNganhCap && <div className="text-indigo-700 font-medium">Ngành: {v.maNganhCap}</div>}
+                </td>
                 <td className="px-3 py-2 align-top">
                   <div className="font-medium text-slate-800">{v.tenVu || "(chưa đặt tên)"}
                     {v.soThuLy && (
@@ -9271,6 +9275,7 @@ function LichSuPhongToModal({ vuAn, lichSu, biCanList, onDong }) {
   const xuat = () => {
     const rows = lichSu.map((ls, i) => ({
       "STT": i + 1,
+      "Mã vụ án ngành": vuAn.maNganhCap || "",
       "Ngày": fmtDate(ls.ngaySuKien),
       "Sự kiện": moTaLoaiSuKien(ls),
       "Từ giai đoạn": tenGd(ls.tuGiaiDoan),
@@ -9281,7 +9286,7 @@ function LichSuPhongToModal({ vuAn, lichSu, biCanList, onDong }) {
       "Ngày thao tác": ls.thoiDiemGhi ? fmtNgayGio(ls.thoiDiemGhi) : "",
     }));
     const ws = XLSX.utils.json_to_sheet(rows);
-    ws["!cols"] = [6, 12, 28, 14, 14, 16, 50, 26, 18].map(w => ({ wch: w }));
+    ws["!cols"] = [6, 18, 12, 28, 14, 14, 16, 50, 26, 18].map(w => ({ wch: w }));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Lịch sử vụ án");
     XLSX.writeFile(wb, `LichSu_${(hienThiMa(vuAn) || vuAn.id).replace(/[^\w.-]/g, "_")}.xlsx`);
@@ -9610,7 +9615,7 @@ async function xuatExcel(setDangXuat, setLoiXuat) {
 
     // === DS tạm giam (sắp xếp theo hạn tạm giam tăng dần — hết hạn sớm lên đầu) ===
     const homNay = new Date(); homNay.setHours(0, 0, 0, 0);
-    const tgHeader = ["Mã vụ", "Tên vụ", "Giai đoạn", "KSV chính", "Họ tên BC", "Năm sinh", "Tội danh", "Hạn tạm giam", "Còn lại (ngày)"];
+    const tgHeader = ["Mã vụ", "Mã vụ án ngành", "Tên vụ", "Giai đoạn", "KSV chính", "Họ tên BC", "Năm sinh", "Tội danh", "Hạn tạm giam", "Còn lại (ngày)"];
     const tgRows = bcList
       .filter(bc => bc.bienPhapNganChan === "giam")
       .map(bc => {
@@ -9618,7 +9623,7 @@ async function xuatExcel(setDangXuat, setLoiXuat) {
         const dt = bc.hanTamGiam ? (bc.hanTamGiam.toDate ? bc.hanTamGiam.toDate() : new Date(bc.hanTamGiam)) : null;
         const conLai = dt ? Math.ceil((dt - homNay) / 86400000) : null;
         return {
-          row: [hienThiMa(vu) || bc.maVuAn, vu.tenVu || "", NHAN_GIAI_DOAN[vu.coQuanThuLy] || "",
+          row: [hienThiMa(vu) || bc.maVuAn, vu.maNganhCap || "", vu.tenVu || "", NHAN_GIAI_DOAN[vu.coQuanThuLy] || "",
             vu.ksvChinh || "", bc.hoTen, bc.namSinh, (bc.toiDanh || [])[0] || "",
             fmtDate(bc.hanTamGiam), conLai !== null ? conLai : ""],
           dt: dt || new Date(9999, 0, 1),
@@ -9701,12 +9706,12 @@ async function xuatExcelDanhSachTheoKy(dsKyDaChonDesc, listBaoCaoDesc) {
   }
 
   const HEADER = [
-    "Mã vụ", "Tên vụ", "Giai đoạn hiện tại", "Trạng thái hiện tại", "KSV chính", "KSV hỗ trợ", "ĐTV/CBĐT",
+    "Mã vụ", "Mã vụ án ngành", "Tên vụ", "Giai đoạn hiện tại", "Trạng thái hiện tại", "KSV chính", "KSV hỗ trợ", "ĐTV/CBĐT",
     "Điều luật", "Số QĐ KTVA", "Ngày QĐ KTVA", "Hạn điều tra", "Phát sinh trong kỳ", "Kỳ",
     "Số BC", "STT BC", "Họ tên BC", "Năm sinh", "Giới tính", "Địa chỉ", "Tội danh BC",
     "Biện pháp", "Hạn tạm giam", "Ngày KT BC",
   ];
-  const WIDTHS = [22, 34, 12, 14, 18, 18, 18, 24, 12, 12, 12, 30, 14, 7, 7, 22, 9, 8, 30, 30, 11, 12, 12];
+  const WIDTHS = [22, 20, 34, 12, 14, 18, 18, 18, 24, 12, 12, 12, 30, 14, 7, 7, 22, 9, 8, 30, 30, 11, 12, 12];
   const MAU_GD = { dieu_tra: "FFDBEAFE", truy_to: "FFEDE9FE", xet_xu: "FFD1FAE5" };
   const TEN_SHEET = { dieu_tra: "Điều tra", truy_to: "Truy tố", xet_xu: "Xét xử" };
   const VIEN = { style: "thin", color: { argb: "FFCBD5E1" } };
@@ -9739,7 +9744,7 @@ async function xuatExcelDanhSachTheoKy(dsKyDaChonDesc, listBaoCaoDesc) {
       const id = vu.id || vu.maVuAn;
       const bcArr = biCanByVu[id] || [];
       const vuPart = [
-        hienThiMa(vu), vu.tenVu || "", NHAN_GIAI_DOAN[vu.coQuanThuLy] || vu.coQuanThuLy || "",
+        hienThiMa(vu), vu.maNganhCap || "", vu.tenVu || "", NHAN_GIAI_DOAN[vu.coQuanThuLy] || vu.coQuanThuLy || "",
         NHAN_TRANG_THAI[vu.trangThai] || vu.trangThai || "", vu.ksvChinh || "",
         (vu.ksvHoTro || []).join(", "), vu.dtvCbdt || "", vu.dieuLuat || "",
         vu.soQdKtva || "", fmtDate(vu.ngayQdKtva), fmtDate(vu.hanDieuTra),
@@ -14499,8 +14504,8 @@ async function xuatFileRutGon({ wbDay, ky, baoCao, baoCaoGoc, daBoQuayVong, bcCu
   function sheetDs(ten, nhom, cotThem) {
     const ws = out.addWorksheet(ten);
     const H = ["STT", "Mã vụ", "Tên vụ", "Giai đoạn", "KSV chính", "ĐTV/CBĐT", "Điều luật", "Số QĐ KTVA",
-      "Ngày QĐ KTVA", "Số QĐ", "Ngày QĐ", "Số bị can", "Danh sách bị can", ...(cotThem ? cotThem.h : [])];
-    const W = [5, 24, 32, 16, 18, 18, 28, 10, 12, 10, 12, 8, 50, ...(cotThem ? cotThem.w : [])];
+      "Ngày QĐ KTVA", "Số QĐ", "Ngày QĐ", "Số bị can", "Danh sách bị can", ...(cotThem ? cotThem.h : []), "Mã vụ án ngành"];
+    const W = [5, 24, 32, 16, 18, 18, 28, 10, 12, 10, 12, 8, 50, ...(cotThem ? cotThem.w : []), 20];
     ws.columns = W.map(w => ({ width: w }));
     ws.addRow([`${ten.toUpperCase()} — ${ky.tenKy}`]).font = { bold: true, size: 13 };
     const rTong = ws.addRow([""]);
@@ -14515,7 +14520,7 @@ async function xuatFileRutGon({ wbDay, ky, baoCao, baoCaoGoc, daBoQuayVong, bcCu
       if (tinh) { tvTinh++; tbTinh += bcs.length; }
       const r = ws.addRow([i, hienThiMa(v), v.tenVu || "", gd, v.ksvChinh || "", v.dtvCbdt || "", v.dieuLuat || "",
         v.soQdKtva || "", fmtDate(v.ngayQdKtva), v._log?.soQuyetDinh || "", ngay(v), bcs.length,
-        bcs.map(b => `${b.hoTen}${b.namSinh ? ` (${b.namSinh})` : ""}`).join("; "), ...them]);
+        bcs.map(b => `${b.hoTen}${b.namSinh ? ` (${b.namSinh})` : ""}`).join("; "), ...them, v.maNganhCap || ""]);
       for (let c = 1; c <= H.length; c++) {
         const o = r.getCell(c);
         o.border = vien; o.alignment = { wrapText: true, vertical: "top" };
@@ -14565,12 +14570,16 @@ async function xuatFileRutGon({ wbDay, ky, baoCao, baoCaoGoc, daBoQuayVong, bcCu
       truy_to:  ["DS TT chuyển XX","DS TT trả ĐT","DS đã xét xử TT","DS chuyển đi TT","DS tạm đình chỉ TT","DS đình chỉ TT","DS án huỷ TT","DS nhập vụ TT"],
       xet_xu:   ["DS XX trả TT","DS đã xét xử XX","DS chuyển đi XX","DS tạm đình chỉ XX","DS đình chỉ XX","DS án huỷ XX","DS nhập vụ XX"],
     };
+    const maNganhTheoMa = {};
     const docSheet = (ten, dau, cong, laBc, tenVu) => {
       const ws = wbDay.getWorksheet(ten); if (!ws) return;
+      let cotNganh = 0;
+      ws.getRow(1).eachCell((c, ci) => { if (giaTriOExcel(c.value) === "Mã vụ án ngành") cotNganh = ci; });
       ws.eachRow((row, rn) => {
         if (rn === 1) return;
         const ma = giaTriOExcel(row.getCell(3).value);
         if (!ma) return;
+        if (cotNganh) { const mn = giaTriOExcel(row.getCell(cotNganh).value); if (mn) maNganhTheoMa[ma] = mn; }
         { const tv = String(giaTriOExcel(row.getCell(4).value) || ""); if (tv && !tv.startsWith("▸")) tenVu[ma] = tv; }
         if (laBc) {
           const bc = giaTriOExcel(row.getCell(13).value);
@@ -14580,10 +14589,10 @@ async function xuatFileRutGon({ wbDay, ky, baoCao, baoCaoGoc, daBoQuayVong, bcCu
       });
     };
     const wsL = out.addWorksheet("Đối chiếu lệch");
-    wsL.columns = [{ width: 12 }, { width: 10 }, { width: 26 }, { width: 34 }, { width: 24 }, { width: 10 }, { width: 10 }, { width: 60 }];
+    wsL.columns = [{ width: 12 }, { width: 10 }, { width: 26 }, { width: 34 }, { width: 24 }, { width: 10 }, { width: 10 }, { width: 60 }, { width: 20 }];
     wsL.addRow([`ĐỐI CHIẾU LỆCH SỐ TỒN — ${ky.tenKy}`]).font = { bold: true, size: 13 };
     wsL.addRow(["Sổ cái = tồn đầu kỳ + các danh sách VÀO − các danh sách RA; RPC = tồn cuối kỳ phần mềm tính trực tiếp. Dòng nào lệch là vụ/bị can cần rà — KHÔNG tự bù số."]).font = { italic: true, size: 9 };
-    const hL = wsL.addRow(["Giai đoạn", "Loại", "Mã vụ", "Tên vụ", "Bị can", "Sổ cái", "RPC", "Gợi ý"]); hL.font = { bold: true };
+    const hL = wsL.addRow(["Giai đoạn", "Loại", "Mã vụ", "Tên vụ", "Bị can", "Sổ cái", "RPC", "Gợi ý", "Mã vụ án ngành"]); hL.font = { bold: true };
     hL.eachCell(c => { c.fill = nenHdr; c.border = vien; });
     let soLech = 0;
     for (const gd of THU_TU_GIAI_DOAN) {
@@ -14597,7 +14606,7 @@ async function xuatFileRutGon({ wbDay, ky, baoCao, baoCaoGoc, daBoQuayVong, bcCu
         const keys = new Set([...Object.keys(so), ...Object.keys(rpc)]);
         const tong = (m) => Object.values(m).reduce((a, b) => a + b, 0);
         const r0 = wsL.addRow([NHAN_GIAI_DOAN[gd], laBc ? "Bị can" : "Vụ", "TỔNG", "", "", tong(so), tong(rpc),
-          tong(so) === tong(rpc) ? "Khớp" : `Lệch ${tong(so) - tong(rpc)}`]);
+          tong(so) === tong(rpc) ? "Khớp" : `Lệch ${tong(so) - tong(rpc)}`, ""]);
         r0.font = { bold: true };
         r0.eachCell({ includeEmpty: true }, c => { c.border = vien; });
         for (const k of keys) {
@@ -14612,7 +14621,7 @@ async function xuatFileRutGon({ wbDay, ky, baoCao, baoCaoGoc, daBoQuayVong, bcCu
                      : "Có trong tồn cuối nhưng thiếu sự kiện VÀO trong kỳ (VD bổ sung bị can, khởi tố thiếu kỳ)")
             : (b === 0 && a > 0 ? "Sổ cái còn nhưng RPC không còn tồn (thiếu sự kiện RA, hoặc dữ liệu kỳ trước bị sửa hồi tố)"
                                 : "Đếm trùng (VD 2 bản ghi cùng tên trong 1 vụ, hoặc vào 2 lần trong kỳ)");
-          const r = wsL.addRow([NHAN_GIAI_DOAN[gd], laBc ? "Bị can" : "Vụ", ma, tenVu[ma] || "", bc, a, b, goiY]);
+          const r = wsL.addRow([NHAN_GIAI_DOAN[gd], laBc ? "Bị can" : "Vụ", ma, tenVu[ma] || "", bc, a, b, goiY, maNganhTheoMa[ma] || ""]);
           r.eachCell({ includeEmpty: true }, c => { c.border = vien; c.alignment = { wrapText: true, vertical: "top" }; });
         }
       }
@@ -15509,7 +15518,7 @@ async function xuatBaoCaoThangExcel(ky, baoCao, kyTruoc = null, dsKyGop = null, 
     const warnHeader = wsB10.addRow(["⚠ Vụ chưa xác định được điều luật — không đếm vào B10 (cần bổ sung):"]);
     warnHeader.font = { bold: true, color: { argb: "FFDC2626" } };
     // Tiêu đề bảng chẩn đoán
-    const diagHeader = wsB10.addRow(["Giai đoạn", "Mã vụ", "Tên vụ", "Điều luật hiện có", "Tội danh BC 1"]);
+    const diagHeader = wsB10.addRow(["Giai đoạn", "Mã vụ", "Tên vụ", "Điều luật hiện có", "Tội danh BC 1", "Mã vụ án ngành"]);
     diagHeader.font = { bold: true };
     diagHeader.eachCell(cell => {
       cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFEF2F2" } };
@@ -15520,7 +15529,7 @@ async function xuatBaoCaoThangExcel(ky, baoCao, kyTruoc = null, dsKyGop = null, 
         const toiDanhBC1 = bcs.length > 0 ? (bcs[0].toiDanh?.[0] || "") : "";
         const r = wsB10.addRow([
           NHAN_GIAI_DOAN[gd], hienThiMa(vu), vu.tenVu || "(chưa đặt tên)",
-          vu.dieuLuat || "(trống)", toiDanhBC1,
+          vu.dieuLuat || "(trống)", toiDanhBC1, vu.maNganhCap || "",
         ]);
         r.eachCell(cell => {
           cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFEF2F2" } };
@@ -16185,12 +16194,12 @@ async function xuatBaoCaoThangExcel(ky, baoCao, kyTruoc = null, dsKyGop = null, 
         : locBiCanTheoKy(biCanByVu[vu.id] || [], vu._bcKyGioiHan, bcKyKhoiToMap, kyRankMap);
       if (bcArr.length === 0) {
         // Thứ tự: A=đếm, B=maDL, C-K=VU_H, L-AE=BC_H, extraHeaders(theo vụ), bcExtraHeaders(theo BC — rỗng ở đây), postExtraHeaders(theo vụ)
-        rows.push([1, maDLVu, ...vuPart, ...BC_EMPTY, ...extraPart, ...bcExtraRong, ...postPart]);
+        rows.push([1, maDLVu, ...vuPart, ...BC_EMPTY, ...extraPart, ...bcExtraRong, ...postPart, vu.maNganhCap || ""]);
         rowsCanNhom.push(false);
         nhomKeys.push(vu.id);
       } else {
         bcArr.forEach((bc, i) => {
-          rows.push([i === 0 ? 1 : "", maDLVu, ...vuPart, ...bcCellsRow(bc, i + 1, vu), ...extraPart, ...bcExtra(bc, vu), ...postPart]);
+          rows.push([i === 0 ? 1 : "", maDLVu, ...vuPart, ...bcCellsRow(bc, i + 1, vu), ...extraPart, ...bcExtra(bc, vu), ...postPart, vu.maNganhCap || ""]);
           rowsCanNhom.push(gomBiCanPhu ? i > 0 : false);
           nhomKeys.push(vu.id);
         });
@@ -16199,9 +16208,9 @@ async function xuatBaoCaoThangExcel(ky, baoCao, kyTruoc = null, dsKyGop = null, 
     // Trả về worksheet (2026-07-31) — để nơi gọi thu thập lại sheet chi tiết, ẩn mặc định + tô màu
     // tab theo giai đoạn (xem khối "Sheets chi tiết ẩn mặc định" phía dưới cùng hàm).
     const sheet = themSheetDanhSach(wb, tenSheet,
-      ["Đếm vụ", "Mã ĐL vụ", ...VU_H, ...BC_H, ...extraHeaders, ...bcExtraHeaders, ...postExtraHeaders],
+      ["Đếm vụ", "Mã ĐL vụ", ...VU_H, ...BC_H, ...extraHeaders, ...bcExtraHeaders, ...postExtraHeaders, "Mã vụ án ngành"],
       rows,
-      [8, 24, ...VU_W, ...BC_W, ...extraHeaders.map(() => 12), ...bcExtraHeaders.map(() => 14), ...postExtraHeaders.map(() => 12)], nhomKeys);
+      [8, 24, ...VU_W, ...BC_W, ...extraHeaders.map(() => 12), ...bcExtraHeaders.map(() => 14), ...postExtraHeaders.map(() => 12), 20], nhomKeys);
     if (gomBiCanPhu) {
       // summaryBelow:false — dòng ĐẦU (đã có info vụ) nằm TRÊN, các dòng bị can phụ thu gọn NẰM
       // DƯỚI — đúng thứ tự đọc trên-xuống-dưới tự nhiên, cùng cách đã dùng cho khối "Nhập vụ".
@@ -16235,13 +16244,13 @@ async function xuatBaoCaoThangExcel(ky, baoCao, kyTruoc = null, dsKyGop = null, 
     const extraHeaders = ["Kỳ TK", "Ngày bổ sung"];
     const rows = dsArr.map(v => [
       "", vuPrimaryDL_xuat(v), ...vuBaseRow(v), ...bcCellsRow(v._bican, 1, v),
-      tenKyBaoCao(v), fmtDate(v._log?.ngaySuKien),
+      tenKyBaoCao(v), fmtDate(v._log?.ngaySuKien), v.maNganhCap || "",
     ]);
     // Khoá tô màu = id vụ (v.id) — cùng 1 vụ bổ sung nhiều bị can khác đợt vẫn gộp đúng 1 màu.
     return themSheetDanhSach(wb, tenSheet,
-      ["Đếm vụ", "Mã ĐL vụ", ...VU_H, ...BC_H, ...extraHeaders],
+      ["Đếm vụ", "Mã ĐL vụ", ...VU_H, ...BC_H, ...extraHeaders, "Mã vụ án ngành"],
       rows,
-      [8, 24, ...VU_W, ...BC_W, ...extraHeaders.map(() => 14)], dsArr.map(v => v.id));
+      [8, 24, ...VU_W, ...BC_W, ...extraHeaders.map(() => 14), 20], dsArr.map(v => v.id));
   }
 
   // addSheetNhapVu (2026-08-03, theo yêu cầu người dùng "vụ chính (đích) ở trên đầu, các vụ đã
@@ -16288,7 +16297,7 @@ async function xuatBaoCaoThangExcel(ky, baoCao, kyTruoc = null, dsKyGop = null, 
         dichVu?.ksvChinh || "", dichVu?.dtvCbdt || "", dichVu?.dieuLuat || "",
         null, null, null, null, // Hạn ĐT vụ, Số QĐ KTVA, Ngày QĐ KTVA, Mức độ NT — không áp dụng
         ...BC_EMPTY.map(() => null),
-        null, null, null,
+        null, null, null, dichVu?.maNganhCap || null,
       ]);
       rowKind.push("header");
       nhomKeys.push(dichId);
@@ -16301,10 +16310,10 @@ async function xuatBaoCaoThangExcel(ky, baoCao, kyTruoc = null, dsKyGop = null, 
         const extraPart = [tenKyBaoCao(vu), fmtDate(vu._log?.ngaySuKien), vu._log?.vuNhapVao || ""];
         const soDongVu = Math.max(1, bcArr.length);
         if (bcArr.length === 0) {
-          rows.push([1, maDLVu, ...vuPart, ...BC_EMPTY, ...extraPart]);
+          rows.push([1, maDLVu, ...vuPart, ...BC_EMPTY, ...extraPart, vu.maNganhCap || ""]);
         } else {
           bcArr.forEach((bc, i) => {
-            rows.push([i === 0 ? 1 : "", maDLVu, ...vuPart, ...bcCellsRow(bc, i + 1, vu), ...extraPart]);
+            rows.push([i === 0 ? 1 : "", maDLVu, ...vuPart, ...bcCellsRow(bc, i + 1, vu), ...extraPart, vu.maNganhCap || ""]);
           });
         }
         for (let i = 0; i < soDongVu; i++) { rowKind.push("detail"); nhomKeys.push(dichId); }
@@ -16312,9 +16321,9 @@ async function xuatBaoCaoThangExcel(ky, baoCao, kyTruoc = null, dsKyGop = null, 
     }
 
     const sheet = themSheetDanhSach(wb, tenSheet,
-      ["Đếm vụ", "Mã ĐL vụ", ...VU_H, ...BC_H, ...extraHeaders],
+      ["Đếm vụ", "Mã ĐL vụ", ...VU_H, ...BC_H, ...extraHeaders, "Mã vụ án ngành"],
       rows,
-      [8, 24, ...VU_W, ...BC_W, ...extraHeaders.map(() => 14)], nhomKeys);
+      [8, 24, ...VU_W, ...BC_W, ...extraHeaders.map(() => 14), 20], nhomKeys);
 
     // Outline: dòng tổng "▸ Vụ đích" nằm TRÊN, mọi dòng chi tiết của nhóm đó thu gọn NẰM DƯỚI —
     // cùng cách summaryBelow:false đã dùng ở "gomBiCanPhu"/"▸ Nhập vụ".
@@ -16526,16 +16535,16 @@ async function xuatBaoCaoThangExcel(ky, baoCao, kyTruoc = null, dsKyGop = null, 
   // giai đoạn, không phải tính toán mới/công thức mới nên không có rủi ro sai số liệu.
   {
     const MAU_TAB_GD = { dieu_tra: "FF3B82F6", truy_to: "FF8B5CF6", xet_xu: "FF10B981" }; // khớp MAU_GIAI_DOAN (UI)
-    const GQ_COLS_W = [6, 22, 16, 30, 18, 18, 26, 13, 16, 16, 14];
+    const GQ_COLS_W = [6, 22, 16, 30, 18, 18, 26, 13, 16, 16, 14, 20];
     const rowVuGiaiQuyet = (ws, stt, nhan, vu, extra) => {
       const r = ws.addRow([
         stt, nhan, hienThiMa(vu), vu.tenVu || "", vu.ksvChinh || "", vu.dtvCbdt || "", vu.dieuLuat || "",
-        fmtDate(vu._log?.ngaySuKien), vu._log?.soQuyetDinh || "", extra || "", tenKyBaoCao(vu),
+        fmtDate(vu._log?.ngaySuKien), vu._log?.soQuyetDinh || "", extra || "", tenKyBaoCao(vu), vu.maNganhCap || "",
       ]);
       return r;
     };
     const GQ_HEADER = ["STT", "Hình thức", "Mã vụ", "Tên vụ", "KSV chính", "ĐTV/CBĐT", "Điều luật",
-      "Ngày sự kiện", "Số QĐ", "Mã vụ đích", "Kỳ TK"];
+      "Ngày sự kiện", "Số QĐ", "Mã vụ đích", "Kỳ TK", "Mã vụ án ngành"];
 
     // 3 sheet "Giải quyết {gđ} trong kỳ" — mỗi hình thức 1 nhóm, riêng "Nhập vụ" gộp cuối, thu gọn
     // sẵn qua Excel Outline (row.outlineLevel + hidden) — bấm [+] cạnh dòng tổng để mở, theo đúng
@@ -16621,7 +16630,7 @@ async function xuatBaoCaoThangExcel(ky, baoCao, kyTruoc = null, dsKyGop = null, 
         { gd: "xet_xu", nhan: "Xét xử → Truy tố" },
       ];
       const header = ["STT", "Từ giai đoạn", "Mã vụ", "Tên vụ", "KSV chính", "ĐTV/CBĐT", "Điều luật",
-        "Ngày trả", "Số QĐ", "Kỳ TK"];
+        "Ngày trả", "Số QĐ", "Kỳ TK", "Mã vụ án ngành"];
       // Cùng bug/cách sửa "khối đếm nhanh cột A quá hẹp" như 3 sheet "Giải quyết {gđ}" ở trên
       // (2026-08-01) — merge tiêu đề/dòng đếm ngang qua nhiều cột, chỉ wrapText từ dòng header trở
       // xuống, không áp cho khối đếm nhanh phía trên.
@@ -16641,11 +16650,11 @@ async function xuatBaoCaoThangExcel(ky, baoCao, kyTruoc = null, dsKyGop = null, 
       hRow.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE2E8F0" } };
       const soHangTieuDe = ws.rowCount;
       ws.views = [{ state: "frozen", ySplit: soHangTieuDe }];
-      [6, 20, 16, 30, 18, 18, 26, 13, 16, 14].forEach((w, i) => ws.getColumn(i + 1).width = w);
+      [6, 20, 16, 30, 18, 18, 26, 13, 16, 14, 20].forEach((w, i) => ws.getColumn(i + 1).width = w);
       let stt = 1;
       nguonTraHoSo.forEach(n => (baoCao[n.gd].ds.traDi || []).forEach(vu => {
         ws.addRow([stt++, n.nhan, hienThiMa(vu), vu.tenVu || "", vu.ksvChinh || "", vu.dtvCbdt || "",
-          vu.dieuLuat || "", fmtDate(vu._log?.ngaySuKien), vu._log?.soQuyetDinh || "", tenKyBaoCao(vu)]);
+          vu.dieuLuat || "", fmtDate(vu._log?.ngaySuKien), vu._log?.soQuyetDinh || "", tenKyBaoCao(vu), vu.maNganhCap || ""]);
       }));
       for (let rn = soHangTieuDe; rn <= ws.rowCount; rn++) {
         ws.getRow(rn).eachCell(cell => { cell.alignment = { wrapText: true, vertical: "top" }; });
@@ -19085,6 +19094,12 @@ function GiaoNhanHoSoModule({ currentUser }) {
       ]);
       const rows = snap.docs.map(d => d.data());
       rows.sort((a, b) => (b.thoiDiemGhi?.toMillis?.() || 0) - (a.thoiDiemGhi?.toMillis?.() || 0));
+      // Mã vụ án ngành (maNganhCap) không snapshot trên sự kiện giao nhận → tra từ vuan
+      const maNganhTheoVu = new Map();
+      {
+        const vuDocs = await chiaLoTruyVanIn("vuan", firebase.firestore.FieldPath.documentId(), [...new Set(rows.map(r => r.maVuAn).filter(Boolean))]);
+        vuDocs.forEach(d => { const m = d.data().maNganhCap; if (m) maNganhTheoVu.set(d.id, m); });
+      }
       // Tách "Nhận lưu trữ" khỏi "Nhận" thường (2026-07-19, theo yêu cầu người dùng, "chia thành 3
       // sheet giao nhận và nhận lưu trữ cho dễ quản lý") — `laLuuTru` chỉ lưu trên chính DOC phiên
       // (`phienGiaoNhan`), KHÔNG snapshot trên từng sự kiện `giao_nhan_ho_so` (không cần thêm field
@@ -19151,7 +19166,7 @@ function GiaoNhanHoSoModule({ currentUser }) {
           // nhận nhiều lần (events.length > 1), cột này lấy đúng lần MỚI NHẤT (moiNhat = events[0]
           // sau khi đã sort desc theo thoiDiemGhi) để xem nhanh không cần mở "Lịch sử" ở cuối dòng.
           `Ngày ${nhanCot} gần nhất`,
-          `Số lần ${nhanCot}`, `Lịch sử ${nhanCot}`,
+          `Số lần ${nhanCot}`, `Lịch sử ${nhanCot}`, "Mã vụ án ngành",
         ]);
         hRow.font = { bold: true };
         hRow.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE2E8F0" } };
@@ -19161,7 +19176,7 @@ function GiaoNhanHoSoModule({ currentUser }) {
           { width: 22 }, { width: 26 }, { width: 16 }, { width: 16 }, { width: 14 }, { width: 13 },
           { width: 16 }, { width: 16 },
           { width: 16 },
-          { width: 10 }, { width: 50 },
+          { width: 10 }, { width: 50 }, { width: 20 },
         ];
         nhomTheoVu.forEach((events, i) => {
           const moiNhat = events[0];
@@ -19193,6 +19208,7 @@ function GiaoNhanHoSoModule({ currentUser }) {
             fmtNgayGio(moiNhat.thoiDiemGhi),
             events.length,
             events.map(dongLichSuMotLan).join("\n"),
+            maNganhTheoVu.get(moiNhat.maVuAn) || "",
           ]);
           row.height = Math.max(46, events.length * 15); // pt — đủ cao cho cả ảnh QR lẫn nhiều dòng lịch sử
           row.getCell(17).alignment = { wrapText: true, vertical: "top" };
@@ -19897,7 +19913,7 @@ function ManChuanBiDanhSach({ onXemTruoc }) {
           "STT", "Mã vụ", "Tên vụ", "KSV", "Hình thức GQ",
           "Số QĐ KTVA", "Ngày QĐ KTVA", "Số QĐ GQ", "Ngày GQ",
           "Thời hạn bảo quản", "Tình trạng nộp hồ sơ giấy", "Số bút lục", "Số tập",
-          "Vấn đề cần bổ sung",
+          "Vấn đề cần bổ sung", "Mã vụ án ngành",
         ]);
         hRow.font = { bold: true };
         hRow.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE2E8F0" } };
@@ -19906,7 +19922,7 @@ function ManChuanBiDanhSach({ onXemTruoc }) {
         ws.columns = [
           { width: 6 }, { width: 13, hidden: true }, { width: 32 }, { width: 18 }, { width: 14 },
           { width: 16 }, { width: 14 }, { width: 16 }, { width: 14 },
-          { width: 16 }, { width: 20 }, { width: 12, hidden: true }, { width: 8, hidden: true }, { width: 55, hidden: true },
+          { width: 16 }, { width: 20 }, { width: 12, hidden: true }, { width: 8, hidden: true }, { width: 55, hidden: true }, { width: 20 },
         ];
         // Sắp xếp cùng công thức với sổ chính thức (sapXepDsNopLuuKho) để KSV đối chiếu thuận tiện
         // với thứ tự sẽ dùng lúc chốt, dù đây chỉ là bản rà soát chưa chốt.
@@ -19919,7 +19935,7 @@ function ManChuanBiDanhSach({ onXemTruoc }) {
             v.thoiHanBaoQuan || "(chưa xác định)",
             v.daNop ? "Đã nộp" : "Chưa nộp",
             v.soButLuc || "", v.soTapHoSo || "",
-            vanDe.length > 0 ? vanDe.join("; ") : "",
+            vanDe.length > 0 ? vanDe.join("; ") : "", v.maNganhCap || "",
           ]);
           if (vanDe.length > 0) row.getCell(14).font = { color: { argb: "FFB45309" } };
           if (!v.daNop) row.getCell(11).font = { color: { argb: "FFDC2626" }, bold: true };
@@ -19927,7 +19943,7 @@ function ManChuanBiDanhSach({ onXemTruoc }) {
         // Wrap text + viền mọi ô (kể cả ô trống) để in ra đọc được ngay, không phải căn chỉnh lại.
         const vienManh = { style: "thin", color: { argb: "FF94A3B8" } };
         ws.eachRow((row) => {
-          for (let c = 1; c <= 14; c++) {
+          for (let c = 1; c <= 15; c++) {
             const cell = row.getCell(c);
             cell.border = { top: vienManh, left: vienManh, bottom: vienManh, right: vienManh };
             cell.alignment = { ...(cell.alignment || {}), wrapText: true, vertical: "top" };
@@ -21520,8 +21536,8 @@ function PhanCongHoSoModule() {
       // cot: "ksv" (hiện cột KSV) hoặc "gd" (hiện cột Giai đoạn thay cho KSV)
       const ghiSheet = (mauGd, tenSheet, tieuDe, ds, cot) => {
         const dau = cot === "gd" ? "Giai đoạn" : "Kiểm sát viên";
-        const TIEU_DE = ["STT", dau, "KSV hỗ trợ", "Tên vụ án", "Điều luật", "Số/Ngày QĐ KTVA", "Bị can", "SL BC", "Lãnh đạo phụ trách", "Ghi chú", "Cam đoan HT tháng 12"];
-        const DO_RONG = [5, cot === "gd" ? 12 : 17, 16, 32, 10, 15, 26, 6, 16, 20, 9];
+        const TIEU_DE = ["STT", dau, "KSV hỗ trợ", "Tên vụ án", "Điều luật", "Số/Ngày QĐ KTVA", "Bị can", "SL BC", "Lãnh đạo phụ trách", "Ghi chú", "Cam đoan HT tháng 12", "Mã vụ án ngành"];
+        const DO_RONG = [5, cot === "gd" ? 12 : 17, 16, 32, 10, 15, 26, 6, 16, 20, 9, 20];
         const ws = wb.addWorksheet(taoTenSheet(tenSheet));
         ws.addRow([`${tieuDe} — ${ds.length} vụ (xuất ngày ${ngayXuat})`]);
         ws.mergeCells(1, 1, 1, TIEU_DE.length);
@@ -21540,7 +21556,7 @@ function PhanCongHoSoModule() {
           const soDieu = (String(nguonDieu).match(/Điều\s*(\d+[a-zA-Z]*)/i) || [])[1] || nguonDieu;
           const ngayKt = v.ngayQdKtva ? fmtDate(v.ngayQdKtva).replace(/\//g, ".") : "";
           const qdKt = [v.soQdKtva, ngayKt].filter(Boolean).join("/");
-          const r = ws.addRow([++stt, cot === "gd" ? NHAN_GIAI_DOAN[gd] : ksv, [].concat(v.ksvHoTro || []).filter(Boolean).join(", "), v.tenVu || "", soDieu, qdKt, ten, bcs.length, "", "", ""]);
+          const r = ws.addRow([++stt, cot === "gd" ? NHAN_GIAI_DOAN[gd] : ksv, [].concat(v.ksvHoTro || []).filter(Boolean).join(", "), v.tenVu || "", soDieu, qdKt, ten, bcs.length, v.lanhDaoPhuTrach || "", "", "", v.maNganhCap || ""]);
           r.eachCell({ includeEmpty: true }, (c, i) => { c.border = oVien; c.font = { size: 13 };
             c.alignment = { vertical: "top", wrapText: true, horizontal: [1, 5, 6, 8, 11].includes(i) ? "center" : "left" }; });
         });
@@ -21571,6 +21587,21 @@ function PhanCongHoSoModule() {
           const ds = dsTheoGd[gd].filter(x => x.ksv === ksv);
           if (ds.length) ghiSheet(gd, `${VIET_TAT[gd]} ${ksv}`, `ÁN TỒN ${NHAN_GIAI_DOAN[gd].toUpperCase()} — ${ksv}`, ds, "ksv");
         }));
+      }
+      // Các sheet ÁN TỒN theo LÃNH ĐẠO phụ trách — mỗi lãnh đạo 1 sheet, sắp sẵn theo tên KSV (rồi giai
+      // đoạn, tên vụ). Vụ chưa gán lãnh đạo gom vào sheet "LĐ (chưa gán)".
+      {
+        const theoLd = new Map();
+        dsVu.forEach(v => {
+          const ld = (v.lanhDaoPhuTrach || "").trim() || "(chưa gán)";
+          if (!theoLd.has(ld)) theoLd.set(ld, []);
+          theoLd.get(ld).push({ v, gd: v.coQuanThuLy, ksv: v.ksvChinh || "(chưa gán KSV)" });
+        });
+        const thuTuGd = (g) => THU_TU_GIAI_DOAN.indexOf(g);
+        [...theoLd.entries()].sort((a, b) => a[0].localeCompare(b[0], "vi")).forEach(([ld, ds]) => {
+          ds.sort((x, y) => x.ksv.localeCompare(y.ksv, "vi") || thuTuGd(x.gd) - thuTuGd(y.gd) || (x.v.tenVu || "").localeCompare(y.v.tenVu || "", "vi"));
+          ghiSheet("dieu_tra", `LĐ ${ld}`, `ÁN TỒN — LÃNH ĐẠO ${ld} (sắp theo KSV)`, ds, "ksv");
+        });
       }
       const buf = await wb.xlsx.writeBuffer();
       const url = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
@@ -21671,8 +21702,8 @@ function PhanCongHoSoModule() {
         r.theoGD.truy_to.soVu, r.theoGD.truy_to.soBiCan,
         r.theoGD.xet_xu.soVu, r.theoGD.xet_xu.soBiCan,
         r.tongVu, r.tongBiCan,
-        v1 ? (v1.tenVu || "(chưa đặt tên)") : "", v1 ? fmtDate(v1.ngayTao) : "", v1 ? (v1.soBiCan ?? 0) : "",
-        v2 ? (v2.tenVu || "(chưa đặt tên)") : "", v2 ? fmtDate(v2.ngayTao) : "", v2 ? (v2.soBiCan ?? 0) : "",
+        v1 ? (v1.tenVu || "(chưa đặt tên)") + (v1.maNganhCap ? ` [Mã ngành: ${v1.maNganhCap}]` : "") : "", v1 ? fmtDate(v1.ngayTao) : "", v1 ? (v1.soBiCan ?? 0) : "",
+        v2 ? (v2.tenVu || "(chưa đặt tên)") + (v2.maNganhCap ? ` [Mã ngành: ${v2.maNganhCap}]` : "") : "", v2 ? fmtDate(v2.ngayTao) : "", v2 ? (v2.soBiCan ?? 0) : "",
       ]);
       const soDongMax = Math.max(
         soDongCanThiet(r.ksv, doRong[0]),
@@ -24076,7 +24107,7 @@ function NhapVuChuyenDeModule() {
     await napVu(cacCay.flatMap(({ cay }) => cay.map(c => c.e.maVuAn)));
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet("Chuyên đề nhập vụ");
-    ws.addRow(["Vụ đích", "Tên vụ đích", "KSV", "Cấp", "Vụ con", "Tên vụ con", "KSV vụ con", "Số QĐ KTVA (vụ con)", "Ngày QĐ KTVA (vụ con)", "Ngày nhập", "Nhập vào kỳ báo cáo", "Số QĐ nhập", "Có hồ sơ", "Trong khoảng đếm", "Số vụ con trực tiếp", "Tổng vụ con (cả chuỗi)"]);
+    ws.addRow(["Vụ đích", "Tên vụ đích", "KSV", "Cấp", "Vụ con", "Tên vụ con", "KSV vụ con", "Số QĐ KTVA (vụ con)", "Ngày QĐ KTVA (vụ con)", "Ngày nhập", "Nhập vào kỳ báo cáo", "Số QĐ nhập", "Có hồ sơ", "Trong khoảng đếm", "Số vụ con trực tiếp", "Tổng vụ con (cả chuỗi)", "Mã vụ án ngành (vụ đích)", "Mã vụ án ngành (vụ con)"]);
     ws.getRow(1).font = { bold: true };
     cacCay.forEach(({ d, cay }) => {
       const dich = docsRef.current[d.id] || {};
@@ -24084,13 +24115,13 @@ function NhapVuChuyenDeModule() {
         const c = docsRef.current[e.maVuAn] || {};
         ws.addRow([hienThiMa(dich), dich.tenVu || "", dich.ksvChinh || "", cap + 1, hienThiMa(c), c.tenVu || "",
           c.ksvChinh || "", c.soQdKtva || "", fmtDate(c.ngayQdKtva),
-          fmtDate(e.ngaySuKien), tenKyCuaSuKien(e), e.soQuyetDinh || "", c.coHoSo === false ? "Chưa có" : "Có", trong ? "Có" : "Không", d.soTruc, d.soTong]);
+          fmtDate(e.ngaySuKien), tenKyCuaSuKien(e), e.soQuyetDinh || "", c.coHoSo === false ? "Chưa có" : "Có", trong ? "Có" : "Không", d.soTruc, d.soTong, dich.maNganhCap || "", c.maNganhCap || ""]);
       });
     });
     const ws2 = wb.addWorksheet("Rổ chờ nhập");
-    ws2.addRow(["Mã vụ", "Tên vụ", "KSV", "Nguồn", "Ngày nhận", "Có hồ sơ"]);
+    ws2.addRow(["Mã vụ", "Tên vụ", "KSV", "Nguồn", "Ngày nhận", "Có hồ sơ", "Mã vụ án ngành"]);
     ws2.getRow(1).font = { bold: true };
-    roChoNhap.forEach(v => ws2.addRow([hienThiMa(v), v.tenVu || "", v.ksvChinh || "", NHAN_NGUON[v.nguon] || v.nguon || "", fmtDate(v.ngayTao), v.coHoSo === false ? "Chưa có" : "Có"]));
+    roChoNhap.forEach(v => ws2.addRow([hienThiMa(v), v.tenVu || "", v.ksvChinh || "", NHAN_NGUON[v.nguon] || v.nguon || "", fmtDate(v.ngayTao), v.coHoSo === false ? "Chưa có" : "Có", v.maNganhCap || ""]));
     [ws, ws2].forEach(w => w.columns.forEach(c => { c.width = 24; }));
     const buf = await wb.xlsx.writeBuffer();
     const a = document.createElement("a");
@@ -24115,7 +24146,7 @@ function NhapVuChuyenDeModule() {
       const wb = new ExcelJS.Workbook();
       const wsSum = wb.addWorksheet("Tổng hợp theo vụ đích");
       wsSum.views = [{ state: "frozen", ySplit: 1 }];
-      wsSum.addRow(["STT", "Mã vụ ĐÍCH (bấm để mở sheet chi tiết)", "Tên vụ ĐÍCH", "KSV vụ ĐÍCH", "Số vụ đã nhập vào (cả chuỗi)"]);
+      wsSum.addRow(["STT", "Mã vụ ĐÍCH (bấm để mở sheet chi tiết)", "Tên vụ ĐÍCH", "KSV vụ ĐÍCH", "Số vụ đã nhập vào (cả chuỗi)", "Mã vụ án ngành (vụ đích)"]);
       const sumHeaderRow = wsSum.getRow(1);
       sumHeaderRow.font = { bold: true, color: { argb: "FFFFFFFF" } };
       sumHeaderRow.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF059669" } };
@@ -24128,11 +24159,11 @@ function NhapVuChuyenDeModule() {
         const tenGoiY = dich.id ? hienThiMa(dich) : `VuDich_${stt}`;
         const tenSheet = taoTenSheetAnToan(tenGoiY, tenSheetDaDung);
         tenSheetCuaId.set(id, tenSheet);
-        const row = wsSum.addRow([stt, { formula: congThucNhaySheet(tenSheet, hienThiMa(dich) || id) }, dich.tenVu || "", dich.ksvChinh || "", cay.length]);
+        const row = wsSum.addRow([stt, { formula: congThucNhaySheet(tenSheet, hienThiMa(dich) || id) }, dich.tenVu || "", dich.ksvChinh || "", cay.length, dich.maNganhCap || ""]);
         row.getCell(2).font = { bold: true, color: { argb: "FF4F46E5" }, underline: true };
         stt++;
       }
-      wsSum.columns = [{ width: 6 }, { width: 28 }, { width: 36 }, { width: 18 }, { width: 22 }];
+      wsSum.columns = [{ width: 6 }, { width: 28 }, { width: 36 }, { width: 18 }, { width: 22 }, { width: 22 }];
 
       for (const { id, cay } of cacCay) {
         const dich = docsRef.current[id] || {};
@@ -24143,9 +24174,9 @@ function NhapVuChuyenDeModule() {
         linkBack.getCell(1).font = { color: { argb: "FF4F46E5" }, underline: true, italic: true };
         ws.addRow([]);
         ws.addRow(["VỤ ĐÍCH: " + (hienThiMa(dich) || id)]).getCell(1).font = { bold: true, size: 14 };
-        ws.addRow(["Tên vụ:", dich.tenVu || "", "KSV:", dich.ksvChinh || ""]);
+        ws.addRow(["Tên vụ:", dich.tenVu || "", "KSV:", dich.ksvChinh || "", "Mã vụ án ngành:", dich.maNganhCap || ""]);
         ws.addRow([`Đã nhận nhập từ ${cay.length} vụ (gồm cả chuỗi nhiều tầng):`]).getCell(1).font = { bold: true };
-        ws.addRow(["STT", "Cấp", "Mã vụ nguồn", "Tên vụ nguồn", "KSV vụ nguồn", "Số QĐ KTVA", "Ngày QĐ KTVA", "Ngày nhập vụ", "Nhập vào kỳ báo cáo", "Số QĐ nhập", "Có hồ sơ"]);
+        ws.addRow(["STT", "Cấp", "Mã vụ nguồn", "Tên vụ nguồn", "KSV vụ nguồn", "Số QĐ KTVA", "Ngày QĐ KTVA", "Ngày nhập vụ", "Nhập vào kỳ báo cáo", "Số QĐ nhập", "Có hồ sơ", "Mã vụ án ngành (vụ nguồn)"]);
         const hRow = ws.getRow(6);
         hRow.font = { bold: true, color: { argb: "FFFFFFFF" } };
         hRow.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF4F46E5" } };
@@ -24157,12 +24188,12 @@ function NhapVuChuyenDeModule() {
             sttCon++, cap + 1, hienThiMa(c), c.tenVu || "(chưa đặt tên)", c.ksvChinh || "",
             c.soQdKtva || "", fmtDate(c.ngayQdKtva),
             fmtDate(e.ngaySuKien), tenKyCuaSuKien(e), e.soQuyetDinh || "",
-            c.coHoSo === false ? "Chưa có" : "Có",
+            c.coHoSo === false ? "Chưa có" : "Có", c.maNganhCap || "",
           ]);
           if (c.coHoSo === false) row.getCell(11).font = { color: { argb: "FFDC2626" }, bold: true };
           if (c.daXoa) row.getCell(4).font = { italic: true, color: { argb: "FF94A3B8" } };
         }
-        ws.columns = [{ width: 6 }, { width: 6 }, { width: 16 }, { width: 34 }, { width: 18 }, { width: 16 }, { width: 13 }, { width: 13 }, { width: 18 }, { width: 16 }, { width: 10 }];
+        ws.columns = [{ width: 6 }, { width: 6 }, { width: 16 }, { width: 34 }, { width: 18 }, { width: 16 }, { width: 13 }, { width: 13 }, { width: 18 }, { width: 16 }, { width: 10 }, { width: 22 }];
       }
 
       const buf = await wb.xlsx.writeBuffer();
