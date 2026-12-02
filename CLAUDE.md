@@ -2,6 +2,39 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Dòng chữ xám hướng dẫn gõ "KTVA <số>" ở mọi ô tìm kiếm + nâng cấp `khopSoQdKtva` nhận tiền tố "KTVA" (2026-12-02, `qlahs-sup.html`, nhánh `main`, ĐÃ push + DEPLOY `qlahs-sup.web.app` VÀ `qlahsp2.web.app` (production) — chỉ compile-check qua Babel, CHƯA kiểm chứng qua UI thật)
+
+Theo yêu cầu Dũng: thêm 1 dòng chữ xám mờ nhỏ ngay dưới MỌI ô tìm kiếm có khớp Số QĐ KTVA, hướng
+dẫn gõ ví dụ `KTVA 35` hoặc `KTVA 35/26.11.2026`. Component dùng chung mới `GoiYTimKtva()` (đặt
+cạnh `Badge`), chèn vào đúng 9 vị trí: Danh sách vụ án, Án đã giải quyết, Nhập vụ (tìm vụ đích),
+Giao nhận hồ sơ (Tìm thủ công), Nộp lưu kho (cả màn "Chuẩn bị danh sách" LẪN "Sửa lại danh sách đã
+chốt" — mỗi màn 2 chỗ: "+ Thêm vụ" và ô lọc chính; "Chèn vào sau"), Bảng dữ liệu Excel, Chuyên đề
+nhập vụ.
+
+**Bắt buộc phải sửa `khopSoQdKtva` cho ví dụ trên THỰC SỰ hoạt động** — hàm gốc chỉ so khớp thẳng
+`v.soQdKtva`, không hề biết tới tiền tố "KTVA" (gõ "KTVA 35" sẽ KHÔNG khớp số "35" nếu để nguyên),
+và định dạng "số-ngày" cũ chỉ nhận dấu `-` nối số/ngày + `/` trong ngày (VD "835-12/09/2024"), không
+khớp ví dụ Dũng đưa ra "35/26.11.2026" (dùng `/` nối số/ngày, `.` trong ngày). Đã nâng cấp: (1) tự
+bỏ tiền tố `ktva` (không phân biệt hoa/thường, có thể có khoảng trắng) trước khi so khớp thật; (2)
+mở rộng regex nhận CẢ `-` LẪN `/` làm dấu nối số/ngày, và CẢ `.`/`/`/`-` làm dấu phân cách trong
+ngày — "835-12/09/2024" (cũ) và "35/26.11.2026" (Dũng yêu cầu) đều khớp đúng. Test logic qua suy
+luận regex tay (không viết script riêng): "KTVA 35/26.11.2026" → bỏ "KTVA " → "35/26.11.2026" →
+capture non-greedy đúng "35" làm số, "26.11.2026" làm ngày — khớp.
+
+**Phát hiện thêm 5 chỗ tìm kiếm CÒN THIẾU hẳn — dùng thẳng `bd(v.soQdKtva).includes(k)` (không qua
+`khopSoQdKtva`)**, nên nếu chỉ thêm dòng hướng dẫn mà không sửa những chỗ này thì ví dụ "KTVA 35" sẽ
+KHÔNG hoạt động ở đó (gây hiểu lầm hướng dẫn sai): `ManChuanBiDanhSach` (cả bộ lọc chính `dsHienThi`
+lẫn "+ Thêm vụ" `timThemVu`), `ManSuaLaiDanhSachDaChot` (tương tự, 2 chỗ), `NhapVuChuyenDeModule`'s
+`tim()`. Cả 5 đã đổi sang gọi `khopSoQdKtva(v, k)` — nhất quán với mọi ô tìm kiếm khác, tự động được
+hưởng cả 2 nâng cấp ở trên (tiền tố "KTVA" + định dạng ngày mở rộng) mà không cần sửa gì thêm.
+
+Đã rà bằng grep toàn bộ `.soQdKtva).includes`/`khopSoQdKtva` để xác nhận không còn chỗ tìm kiếm nào
+bỏ qua `khopSoQdKtva` (ngoại trừ chính thân hàm đó). Chỉ compile-check qua `@babel/core`+
+`@babel/preset-react` (cài tạm trong scratchpad) — sạch, 0 lỗi cú pháp. **CHƯA đăng nhập kiểm chứng
+qua UI thật** — Dũng nên tự thử gõ "KTVA 35" (hoặc số QĐ KTVA thật của 1 vụ) vào vài ô tìm kiếm kể
+trên trên `qlahs-sup.web.app`, xác nhận ra đúng kết quả và dòng chữ xám hiện đúng vị trí, không che
+khuất gì khác.
+
 ## Tìm theo Số QĐ KTVA ở 2 ô tìm còn thiếu + "Án điểm"/"Án xét xử rút kinh nghiệm" — thêm chỗ tra cứu & thống kê theo kỳ (2026-12-01, `qlahs-sup.html`, nhánh `main`, commit `7d6ee9e`, ĐÃ push + DEPLOY `qlahs-sup.web.app` VÀ `qlahsp2.web.app` (production), migration `add_ky_an_diem_2026-12-01.sql` ĐÃ CHẠY THẬT lên Supabase — chỉ compile-check qua Babel + smoke test (trang tải sạch, 0 lỗi console thật), CHƯA đăng nhập/kiểm chứng qua UI thật với dữ liệu thực tế)
 
 Theo yêu cầu Dũng — 2 việc:

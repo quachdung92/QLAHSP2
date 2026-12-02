@@ -705,15 +705,17 @@ function bd(s) {
   return String(s == null ? "" : s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
 }
 
-// Khớp tìm kiếm theo "Số QĐ KTVA" — hỗ trợ định dạng "số-ngày" (VD "835-12/09/2024") để phân biệt
-// các vụ TRÙNG SỐ quyết định nhưng khác NGÀY quyết định (rất hay gặp trong thực tế, số QĐ KTVA
-// thường lặp lại giữa các đơn vị/năm khác nhau). Gõ theo định dạng này → phải khớp CẢ số lẫn ngày;
-// gõ bình thường (không có "-NGÀY" ở cuối) → vẫn khớp theo số như trước, không đổi hành vi cũ.
-// `tuKhoaGoc` cần giữ nguyên dấu "-"/"/" (không quan trọng hoa/thường vì chỉ có số) nên nhận thẳng
-// chuỗi đã trim (kể cả bản đã lowercase ở nơi gọi cũng không sao, số/ký tự phân cách không đổi).
+// Khớp tìm kiếm theo "Số QĐ KTVA" — cho gõ thêm tiền tố "KTVA" (không phân biệt hoa/thường, VD
+// "KTVA 35") để gợi ý rõ đang tìm theo số này, tiền tố chỉ là nhãn nên bỏ qua trước khi so khớp
+// thật. Hỗ trợ định dạng "số/ngày" hoặc "số-ngày" (VD "835-12/09/2024", "35/26.11.2026") để phân
+// biệt các vụ TRÙNG SỐ quyết định nhưng khác NGÀY quyết định (rất hay gặp trong thực tế, số QĐ
+// KTVA thường lặp lại giữa các đơn vị/năm khác nhau) — ngày nhận cả 2 kiểu phân cách "/" lẫn ".".
+// Gõ theo định dạng này → phải khớp CẢ số lẫn ngày; gõ chỉ số → vẫn khớp theo số như trước.
+// `tuKhoaGoc` cần giữ nguyên dấu "-"/"/"/"." (không quan trọng hoa/thường vì chỉ có số) nên nhận
+// thẳng chuỗi đã trim (kể cả bản đã lowercase ở nơi gọi cũng không sao, số/ký tự phân cách không đổi).
 function khopSoQdKtva(v, tuKhoaGoc) {
-  const tk = (tuKhoaGoc || "").trim();
-  const m = tk.match(/^(.+)-\s*(\d{1,2})\/(\d{1,2})\/(\d{4})\s*$/);
+  const tk = (tuKhoaGoc || "").trim().replace(/^ktva\s*/i, "");
+  const m = tk.match(/^(.+?)[\/\-]\s*(\d{1,2})[\.\/\-](\d{1,2})[\.\/\-](\d{4})\s*$/);
   if (m) {
     const soPhan = m[1].trim().toLowerCase();
     const ngayTim = new Date(Number(m[4]), Number(m[3]) - 1, Number(m[2]));
@@ -1206,6 +1208,17 @@ const MAU_TRANG_THAI = {
 };
 function Badge({ mau, children }) {
   return <span className={`text-xs px-2 py-0.5 rounded font-medium whitespace-nowrap ${mau || "bg-slate-100 text-slate-600"}`}>{children}</span>;
+}
+
+// Dòng chữ xám mờ hướng dẫn gõ tìm theo Số QĐ KTVA — đặt ngay dưới mọi ô tìm kiếm có khớp
+// khopSoQdKtva(). Cú pháp thật: gõ "KTVA <số>" (chỉ số), hoặc thêm "/<ngày>" để phân biệt trùng
+// số khác ngày (khopSoQdKtva tự bỏ tiền tố "KTVA" và nhận ngày dạng d/m/yyyy hoặc d.m.yyyy).
+function GoiYTimKtva() {
+  return (
+    <div className="text-[11px] text-slate-400 italic px-0.5">
+      Gõ "KTVA &lt;số&gt;" để tìm theo Số QĐ KTVA — VD: KTVA 35 hoặc KTVA 35/26.11.2026
+    </div>
+  );
 }
 
 // Tiêu đề cột bấm được để sort tăng/giảm — dùng chung cho các bảng danh sách vụ án.
@@ -5827,7 +5840,8 @@ function NhapVuModal({ vuAn, onDong, onXong }) {
       )}
       {!vaoRo && <>
       <label className="text-xs text-slate-500 block mb-1">Tìm vụ đích (theo mã vụ, tên vụ hoặc số QĐ KTVA)</label>
-      <input value={tuKhoa} onChange={e => { setTuKhoa(e.target.value); setDichId(null); }} className={oInput + " mb-2"} />
+      <input value={tuKhoa} onChange={e => { setTuKhoa(e.target.value); setDichId(null); }} className={oInput} />
+      <div className="mb-2"><GoiYTimKtva /></div>
       </>}
       {!vaoRo && ketQua.length > 0 && !dichId && (
         <div className="border border-slate-200 rounded-lg divide-y divide-slate-100 mb-3 max-h-40 overflow-auto">
@@ -8293,6 +8307,7 @@ function DanhSachPanel({ selectedId, onSelect }) {
       <div className="p-3 border-b border-slate-100 space-y-2 bg-slate-50/60">
         <input value={tuKhoa} onChange={e => setTuKhoa(e.target.value)} placeholder="Tìm theo mã vụ, tên vụ, điều luật, số QĐ KTVA hoặc tên bị can..."
                className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm bg-white" />
+        <GoiYTimKtva />
         <div className="flex items-center justify-between gap-2">
           <div className="flex gap-1 w-fit bg-slate-200 rounded-lg p-1">
             {[[true, "Đang giải quyết"], [false, "Tất cả"]].map(([v, l]) => (
@@ -18011,6 +18026,7 @@ function AnDaGiaiQuyetModule() {
           </select>
         </div>
       </div>
+      <div className="flex justify-end -mt-3 mb-3"><GoiYTimKtva /></div>
       <div className="flex items-center justify-between mb-4 gap-4 flex-wrap">
         <div className="flex gap-1 w-fit bg-slate-100 rounded-lg p-1">
           {TAB_CHUYEN_GIAI_DOAN.map(t => (
@@ -19486,6 +19502,7 @@ function GiaoNhanHoSoModule({ currentUser }) {
                     chọn từ danh sách MỞ (tên người...) phải gõ tìm được, xem "Quy chuẩn UI" trong CLAUDE.md. */}
                 <div className="w-56 shrink-0"><LocKsvComboBox dsKsv={dsKsvTim} ksv={ksvTim} onDoi={setKsvTim} /></div>
               </div>
+              <GoiYTimKtva />
               {dangTaiNguonTim && <div className="text-xs text-slate-400">Đang tải danh sách vụ án...</div>}
               {!dangTaiNguonTim && (tuKhoaTim.trim() || ksvTim !== "tat_ca") && ketQuaTimThuCong.list.length === 0 && (
                 <div className="text-xs text-slate-400">Không tìm thấy vụ nào khớp.</div>
@@ -19831,7 +19848,7 @@ function ManChuanBiDanhSach({ onXemTruoc }) {
         bd(v.tenVu).includes(k) ||
         bd(hienThiMa(v)).includes(k) ||
         bd(v.ksvChinh).includes(k) ||
-        bd(v.soQdKtva).includes(k)
+        khopSoQdKtva(v, k)
       )) return false;
       return true;
     });
@@ -19859,7 +19876,7 @@ function ManChuanBiDanhSach({ onXemTruoc }) {
     const ketQua = docs.filter(v =>
       !v.daXoa && ["tam_dinh_chi", "dinh_chi", "da_xet_xu"].includes(v.trangThai) && !idsHienCo.has(v.id)
       && (bd(v.tenVu).includes(k) || bd(hienThiMa(v)).includes(k)
-          || bd(v.ksvChinh).includes(k) || bd(v.soQdKtva).includes(k))
+          || bd(v.ksvChinh).includes(k) || khopSoQdKtva(v, k))
     ).slice(0, 15);
     setKetQuaThemVu(ketQua);
   };
@@ -20078,7 +20095,8 @@ function ManChuanBiDanhSach({ onXemTruoc }) {
             <div className="p-3 border-b border-slate-100 bg-indigo-50/40">
               <div className="text-xs text-slate-600 mb-1">Tìm 1 vụ cụ thể để bổ sung vào danh sách (đã giải quyết, chưa có trong đợt nào):</div>
               <input value={tuKhoaThemVu} onChange={e => timThemVu(e.target.value)} placeholder="Gõ mã vụ/tên vụ/KSV/số QĐ KTVA..." autoFocus
-                     className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm mb-2" />
+                     className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm" />
+              <div className="mb-2"><GoiYTimKtva /></div>
               {ketQuaThemVu.length > 0 && (
                 <div className="max-h-48 overflow-auto border border-slate-200 rounded-lg bg-white">
                   {ketQuaThemVu.map(v => (
@@ -20095,29 +20113,32 @@ function ManChuanBiDanhSach({ onXemTruoc }) {
             </div>
           )}
 
-          <div className="p-3 border-b border-slate-100 flex flex-wrap gap-2 items-center bg-slate-50/60">
-            <input value={tuKhoaLoc} onChange={e => setTuKhoaLoc(e.target.value)}
-                   placeholder="Tìm mã vụ/tên vụ/KSV/số QĐ KTVA..."
-                   className="flex-1 min-w-[220px] border border-slate-300 rounded-lg px-2 py-1.5 text-sm" />
-            <select value={locKsv} onChange={e => setLocKsv(e.target.value)} className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm">
-              <option value="tat_ca">Tất cả KSV</option>
-              {dsKsvLoc.map(k => <option key={k} value={k}>{k}</option>)}
-            </select>
-            <select value={locHinhThuc} onChange={e => setLocHinhThuc(e.target.value)} className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm">
-              <option value="tat_ca">Mọi hình thức GQ</option>
-              <option value="tam_dinh_chi">Tạm đình chỉ</option>
-              <option value="dinh_chi">Đình chỉ</option>
-              <option value="da_xet_xu">Đã xét xử</option>
-            </select>
-            <select value={locNop} onChange={e => setLocNop(e.target.value)} className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm">
-              <option value="tat_ca">Mọi tình trạng nộp</option>
-              <option value="da_nop">Đã nộp</option>
-              <option value="chua_nop">Chưa nộp</option>
-            </select>
-            {dangLoc && (
-              <button onClick={() => { setTuKhoaLoc(""); setLocKsv("tat_ca"); setLocHinhThuc("tat_ca"); setLocNop("tat_ca"); }}
-                      className="text-xs text-slate-500 hover:underline">Bỏ lọc</button>
-            )}
+          <div className="p-3 border-b border-slate-100 bg-slate-50/60">
+            <div className="flex flex-wrap gap-2 items-center">
+              <input value={tuKhoaLoc} onChange={e => setTuKhoaLoc(e.target.value)}
+                     placeholder="Tìm mã vụ/tên vụ/KSV/số QĐ KTVA..."
+                     className="flex-1 min-w-[220px] border border-slate-300 rounded-lg px-2 py-1.5 text-sm" />
+              <select value={locKsv} onChange={e => setLocKsv(e.target.value)} className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm">
+                <option value="tat_ca">Tất cả KSV</option>
+                {dsKsvLoc.map(k => <option key={k} value={k}>{k}</option>)}
+              </select>
+              <select value={locHinhThuc} onChange={e => setLocHinhThuc(e.target.value)} className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm">
+                <option value="tat_ca">Mọi hình thức GQ</option>
+                <option value="tam_dinh_chi">Tạm đình chỉ</option>
+                <option value="dinh_chi">Đình chỉ</option>
+                <option value="da_xet_xu">Đã xét xử</option>
+              </select>
+              <select value={locNop} onChange={e => setLocNop(e.target.value)} className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm">
+                <option value="tat_ca">Mọi tình trạng nộp</option>
+                <option value="da_nop">Đã nộp</option>
+                <option value="chua_nop">Chưa nộp</option>
+              </select>
+              {dangLoc && (
+                <button onClick={() => { setTuKhoaLoc(""); setLocKsv("tat_ca"); setLocHinhThuc("tat_ca"); setLocNop("tat_ca"); }}
+                        className="text-xs text-slate-500 hover:underline">Bỏ lọc</button>
+              )}
+            </div>
+            <GoiYTimKtva />
           </div>
 
           <div className="max-h-[420px] overflow-auto">
@@ -20500,7 +20521,7 @@ function ManSuaLaiDanhSachDaChot({ dot, dsHoSo, onXemTruoc, onHuy }) {
     if (!k) return ungVien;
     return ungVien.filter(v =>
       bd(v.tenVu).includes(k) || bd(v.ksvChinh).includes(k)
-      || bd(v.soQdKtva).includes(k)
+      || khopSoQdKtva(v, k)
     );
   }, [ungVien, tuKhoaLoc]);
 
@@ -20515,7 +20536,7 @@ function ManSuaLaiDanhSachDaChot({ dot, dsHoSo, onXemTruoc, onHuy }) {
     const ketQua = docs.filter(v =>
       !v.daXoa && ["tam_dinh_chi", "dinh_chi", "da_xet_xu"].includes(v.trangThai) && !idsHienCo.has(v.id)
       && (bd(v.tenVu).includes(k) || bd(hienThiMa(v)).includes(k)
-          || bd(v.ksvChinh).includes(k) || bd(v.soQdKtva).includes(k))
+          || bd(v.ksvChinh).includes(k) || khopSoQdKtva(v, k))
     ).slice(0, 15);
     setKetQuaThemVu(ketQua);
   };
@@ -20574,7 +20595,8 @@ function ManSuaLaiDanhSachDaChot({ dot, dsHoSo, onXemTruoc, onHuy }) {
           <div className="p-3 border-b border-slate-100 bg-indigo-50/40">
             <div className="text-xs text-slate-600 mb-1">Tìm 1 vụ cụ thể để bổ sung vào sổ (đã giải quyết, chưa có trong đợt khác):</div>
             <input value={tuKhoaThemVu} onChange={e => timThemVu(e.target.value)} placeholder="Gõ mã vụ/tên vụ/KSV/số QĐ KTVA..." autoFocus
-                   className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm mb-2" />
+                   className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm" />
+            <div className="mb-2"><GoiYTimKtva /></div>
             {ketQuaThemVu.length > 0 && (
               <div className="max-h-48 overflow-auto border border-slate-200 rounded-lg bg-white">
                 {ketQuaThemVu.map(v => (
@@ -20595,6 +20617,7 @@ function ManSuaLaiDanhSachDaChot({ dot, dsHoSo, onXemTruoc, onHuy }) {
           <input value={tuKhoaLoc} onChange={e => setTuKhoaLoc(e.target.value)}
                  placeholder="Tìm tên vụ/KSV/số QĐ KTVA..."
                  className="w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm" />
+          <GoiYTimKtva />
         </div>
 
         <div className="max-h-[420px] overflow-auto">
@@ -21102,7 +21125,8 @@ function ManSoLuuTru({ dot, dsHoSo }) {
                     <td colSpan={14} className="p-3">
                       <div className="text-xs text-slate-600 mb-1">Tìm vụ để chèn ngay sau số {h.nhanSo}:</div>
                       <input value={tuKhoaChen} onChange={e => timChen(e.target.value)} placeholder="Gõ tên vụ/mã vụ/KSV/số QĐ KTVA..." autoFocus
-                             className="w-full border border-slate-300 rounded-lg px-2 py-1 text-sm mb-2" />
+                             className="w-full border border-slate-300 rounded-lg px-2 py-1 text-sm" />
+                      <div className="mb-2"><GoiYTimKtva /></div>
                       {ketQuaChen.map(v => (
                         <button key={v.id} onClick={() => chenVaoSau(v, h)}
                                 className="block w-full text-left px-2 py-1.5 hover:bg-white rounded text-sm">
@@ -23906,9 +23930,12 @@ function BangExcelModule() {
                   className="text-xs text-indigo-600 hover:text-indigo-700 font-medium">Mở tất cả</button>
           <button onClick={() => setMoRong(new Set())}
                   className="text-xs text-slate-500 hover:text-slate-700 font-medium">Thu gọn tất cả</button>
-          <input value={tuKhoa} onChange={e => setTuKhoa(e.target.value)}
-                 placeholder="Tìm theo mã vụ, tên vụ, KSV, số QĐ KTVA..."
-                 className="text-sm border border-slate-300 rounded-lg px-3 py-1.5 w-72" />
+          <div>
+            <input value={tuKhoa} onChange={e => setTuKhoa(e.target.value)}
+                   placeholder="Tìm theo mã vụ, tên vụ, KSV, số QĐ KTVA..."
+                   className="text-sm border border-slate-300 rounded-lg px-3 py-1.5 w-72" />
+            <GoiYTimKtva />
+          </div>
         </div>
       </div>
 
@@ -24094,7 +24121,7 @@ function NhapVuChuyenDeModule() {
     try {
       let ds = (await db.collection("vuan").where("trangThai", "==", "dang_giai_quyet").get()).docs.map(d => ({ id: d.id, ...d.data() }));
       if (timCaDaGQ) ds = ds.concat(await dongBoColdCacheVuAnDaGiaiQuyet());
-      const khop = ds.filter(v => !v.daXoa && (bd(hienThiMa(v)).includes(k) || bd(v.tenVu).includes(k) || bd(v.ksvChinh).includes(k) || bd(v.soQdKtva).includes(k)));
+      const khop = ds.filter(v => !v.daXoa && (bd(hienThiMa(v)).includes(k) || bd(v.tenVu).includes(k) || bd(v.ksvChinh).includes(k) || khopSoQdKtva(v, k)));
       const them = {}; khop.forEach(v => { them[v.id] = v; });
       docsRef.current = { ...docsRef.current, ...them };
       setDocs(docsRef.current);
@@ -24226,13 +24253,16 @@ function NhapVuChuyenDeModule() {
         </button>
       </div>
       {tab === "chuyende" && (
-        <div className="flex items-center gap-2 mb-2">
-          <input value={tuKhoa} onChange={e => setTuKhoa(e.target.value)} onKeyDown={e => { if (e.key === "Enter") tim(); }}
-                 placeholder="Tìm vụ (mã, tên, KSV, số QĐ KTVA) — hiện cây nhập vụ chứa vụ đó..."
-                 className="flex-1 border border-slate-300 rounded-lg px-3 py-1.5 text-sm" />
-          <label className="text-xs flex items-center gap-1 whitespace-nowrap"><input type="checkbox" checked={timCaDaGQ} onChange={e => setTimCaDaGQ(e.target.checked)} />Tìm cả án đã giải quyết</label>
-          <button onClick={tim} disabled={dangTim} className="px-3 py-1.5 text-sm rounded bg-indigo-600 text-white disabled:opacity-50">{dangTim ? "Đang tìm..." : "Tìm"}</button>
-          {ketQuaTim !== null && <button onClick={() => { setKetQuaTim(null); setTuKhoa(""); }} className="px-3 py-1.5 text-sm rounded bg-slate-100">Bỏ tìm</button>}
+        <div className="mb-2">
+          <div className="flex items-center gap-2">
+            <input value={tuKhoa} onChange={e => setTuKhoa(e.target.value)} onKeyDown={e => { if (e.key === "Enter") tim(); }}
+                   placeholder="Tìm vụ (mã, tên, KSV, số QĐ KTVA) — hiện cây nhập vụ chứa vụ đó..."
+                   className="flex-1 border border-slate-300 rounded-lg px-3 py-1.5 text-sm" />
+            <label className="text-xs flex items-center gap-1 whitespace-nowrap"><input type="checkbox" checked={timCaDaGQ} onChange={e => setTimCaDaGQ(e.target.checked)} />Tìm cả án đã giải quyết</label>
+            <button onClick={tim} disabled={dangTim} className="px-3 py-1.5 text-sm rounded bg-indigo-600 text-white disabled:opacity-50">{dangTim ? "Đang tìm..." : "Tìm"}</button>
+            {ketQuaTim !== null && <button onClick={() => { setKetQuaTim(null); setTuKhoa(""); }} className="px-3 py-1.5 text-sm rounded bg-slate-100">Bỏ tìm</button>}
+          </div>
+          <GoiYTimKtva />
         </div>
       )}
       {ketQuaTim !== null && tab === "chuyende" && (
