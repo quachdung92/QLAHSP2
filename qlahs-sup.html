@@ -17988,6 +17988,10 @@ function AnDaGiaiQuyetModule() {
 
   const tenKyDangChon = dsKy.find(k => k.id === locKy)?.tenKy;
   const laDaXetXu = !tabCgdDangChon && hinhThuc === "da_xet_xu";
+  // Tab thống kê "Án điểm"/"Án xét xử rút kinh nghiệm" (2026-12-02, theo yêu cầu Dũng) — dùng lại
+  // nguyên AnDiemRutKNPanel (đã dùng ở Cài đặt → Kiểm tra số liệu), KHÔNG liên quan tới
+  // listHienThi/tuKhoa/ksv/locKy ở trên (panel tự chạy thống kê riêng theo kỳ của chính nó).
+  const laAnDiemRutKN = hinhThuc === "an_diem_rut_kn";
 
   // Làm mới cache lạnh sau khi ChiTietPanel/PanelDaXetXu ghi dữ liệu (delta theo ngayCapNhat — rẻ).
   const lamMoiCacheLanh = useCallback(() => {
@@ -18004,31 +18008,33 @@ function AnDaGiaiQuyetModule() {
     <div className="h-full flex flex-col">
       <div className="flex items-center justify-between mb-4 gap-4">
         <h2 className="text-lg font-semibold whitespace-nowrap">Án đã giải quyết</h2>
-        <div className="flex items-center gap-2 flex-1 justify-end">
-          <input value={tuKhoa} onChange={e => setTuKhoa(e.target.value)}
-                 placeholder="Tìm theo mã vụ, tên vụ, tội danh/điều luật, số QĐ KTVA hoặc kiểm sát viên..."
-                 className="w-full max-w-md text-sm border border-slate-300 rounded-lg px-3 py-1.5 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-300" />
-          <select value={ksv} onChange={e => setKsv(e.target.value)}
-                  className="text-sm border border-slate-300 rounded-lg px-3 py-1.5 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-300">
-            <option value="tat_ca">Tất cả KSV</option>
-            {dsKsv.map(k => <option key={k} value={k}>{k}</option>)}
-          </select>
-          <span className="text-sm text-slate-500 whitespace-nowrap">Lọc theo kỳ:</span>
-          <select value={locKy || "tat_ca"} onChange={e => setLocKy(e.target.value)}
-                  className="text-sm border border-slate-300 rounded-lg px-3 py-1.5 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-300">
-            <option value="tat_ca">Tất cả</option>
-            {dsKy.map(k => (
-              <option key={k.id} value={k.id}>
-                {k.tenKy}
-                {k.loai === "luu_tru" ? " [Lưu trữ]" : k.trangThai === "dang_mo" ? " (đang mở)" : ""}
-              </option>
-            ))}
-          </select>
-        </div>
+        {!laAnDiemRutKN && (
+          <div className="flex items-center gap-2 flex-1 justify-end">
+            <input value={tuKhoa} onChange={e => setTuKhoa(e.target.value)}
+                   placeholder="Tìm theo mã vụ, tên vụ, tội danh/điều luật, số QĐ KTVA hoặc kiểm sát viên..."
+                   className="w-full max-w-md text-sm border border-slate-300 rounded-lg px-3 py-1.5 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-300" />
+            <select value={ksv} onChange={e => setKsv(e.target.value)}
+                    className="text-sm border border-slate-300 rounded-lg px-3 py-1.5 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-300">
+              <option value="tat_ca">Tất cả KSV</option>
+              {dsKsv.map(k => <option key={k} value={k}>{k}</option>)}
+            </select>
+            <span className="text-sm text-slate-500 whitespace-nowrap">Lọc theo kỳ:</span>
+            <select value={locKy || "tat_ca"} onChange={e => setLocKy(e.target.value)}
+                    className="text-sm border border-slate-300 rounded-lg px-3 py-1.5 bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-300">
+              <option value="tat_ca">Tất cả</option>
+              {dsKy.map(k => (
+                <option key={k.id} value={k.id}>
+                  {k.tenKy}
+                  {k.loai === "luu_tru" ? " [Lưu trữ]" : k.trangThai === "dang_mo" ? " (đang mở)" : ""}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
-      <div className="flex justify-end -mt-3 mb-3"><GoiYTimKtva /></div>
+      {!laAnDiemRutKN && <div className="flex justify-end -mt-3 mb-3"><GoiYTimKtva /></div>}
       <div className="flex items-center justify-between mb-4 gap-4 flex-wrap">
-        <div className="flex gap-1 w-fit bg-slate-100 rounded-lg p-1">
+        <div className="flex gap-1 w-fit bg-slate-100 rounded-lg p-1 flex-wrap">
           {TAB_CHUYEN_GIAI_DOAN.map(t => (
             <button key={t.id} onClick={() => setHinhThuc(t.id)}
                     title="Vụ đã chuyển giai đoạn trong kỳ — có thể vẫn đang giải quyết tiếp, chưa hẳn có kết quả cuối cùng."
@@ -18043,6 +18049,12 @@ function AnDaGiaiQuyetModule() {
               {l}
             </button>
           ))}
+          <div className="w-px bg-slate-300 my-1" />
+          <button onClick={() => setHinhThuc("an_diem_rut_kn")}
+                  title="Thống kê vụ 'Án điểm'/'Án xét xử rút kinh nghiệm' theo kỳ."
+                  className={`text-sm px-4 py-1.5 rounded-md ${laAnDiemRutKN ? "bg-white shadow text-slate-800" : "text-slate-500"}`}>
+            Án điểm / Rút KN
+          </button>
         </div>
         {laDaXetXu && (
           <button onClick={() => setAnChiTiet(a => !a)}
@@ -18053,7 +18065,11 @@ function AnDaGiaiQuyetModule() {
       </div>
 
       <div className="flex-1 flex gap-4 min-h-[280px]">
-        {laDaXetXu ? (
+        {laAnDiemRutKN ? (
+          <div className="flex-1 min-w-0 bg-white border border-slate-200 rounded-xl p-4 overflow-auto">
+            <AnDiemRutKNPanel />
+          </div>
+        ) : laDaXetXu ? (
           <PanelDaXetXu list={listHienThi} dangTai={dangTai} loiTai={loiTai}
                         tenKyDangChon={tenKyDangChon} locKy={locKy}
                         selectedId={selectedId} onSelect={setSelectedId}
@@ -25072,6 +25088,113 @@ function KtslBangDong({ dong, kyTen, onMoVu, onSuaKy, gioiHan = 300 }) {
   );
 }
 
+// Panel thống kê "Án điểm" / "Án xét xử rút kinh nghiệm" theo kỳ — tự quản lý toàn bộ state của
+// chính nó (kỳ/modal con) để nhúng độc lập được ở nhiều nơi: Cài đặt → Kiểm tra số liệu (khối 5,
+// bên cạnh các khối đối soát khác) VÀ module "Án đã giải quyết" (tab riêng — 2026-12-02, theo yêu
+// cầu Dũng "cho vào tab án đã giải quyết" để tra cứu nhanh, khỏi phải vào Cài đặt).
+function AnDiemRutKNPanel() {
+  const dsKy = useCollectionCache("kybaocao:desc", () => db.collection("kybaocao").orderBy("ngayBatDau", "desc"));
+  const kyTen = useMemo(() => Object.fromEntries(dsKy.map(k => [k.id, k.tenKy])), [dsKy]);
+  const [dang, setDang] = useState(false);
+  const [loi, setLoi] = useState("");
+  const [kqAd, setKqAd] = useState(null);
+  const [moKyAd, setMoKyAd] = useState(null);
+  const [moKyRk, setMoKyRk] = useState(null);
+  const [xemVu, setXemVu] = useState(null);
+  const [suaKy, setSuaKy] = useState(null);
+  const onMoVu = (id) => setXemVu(id);
+  const onSuaKy = (sk) => setSuaKy(sk);
+
+  const chay = async () => {
+    setDang(true); setLoi(""); setKqAd(null);
+    try { setKqAd(await ktslAnDiemRutKN()); } catch (e) { console.error(e); setLoi(e.message || String(e)); }
+    setDang(false);
+  };
+
+  // Thứ tự hiển thị theo ĐÚNG thứ tự dsKy (đã sort desc theo ngayBatDau), kỳ "null" (chưa gán, dữ
+  // liệu cũ trước khi có tính năng này) luôn xếp cuối.
+  const dsKyHienThi = (map) => {
+    const rows = dsKy.filter(k => map.has(k.id)).map(k => [k.id, map.get(k.id)]);
+    if (map.has(null)) rows.push([null, map.get(null)]);
+    return rows;
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="text-sm text-slate-600">
+        <b>Án điểm</b> tính vào kỳ ĐƯỢC TÍCH (kỳ hiện hành lúc tích chọn "Án điểm", không phải kỳ
+        thụ lý/giải quyết của vụ). <b>Án xét xử rút kinh nghiệm</b> tính vào kỳ XÉT XỬ XONG (kỳ
+        hoàn thành với hình thức "Đã xét xử") — đánh dấu "Phiên toà rút kinh nghiệm" mà chưa xét
+        xử xong, hoặc cuối cùng giải quyết hình thức khác, thì chưa tính.
+      </div>
+      {loi && <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg p-3">{loi}</div>}
+      <button onClick={chay} disabled={dang} className="px-4 py-2 bg-indigo-600 text-white text-sm rounded-md disabled:opacity-50">
+        {dang ? "Đang kiểm tra..." : "Thống kê"}
+      </button>
+      {kqAd && (<div className="grid md:grid-cols-2 gap-4">
+        <div>
+          <div className="font-semibold text-sm mb-2">Án điểm — theo kỳ được tích ({kqAd.anDiemList.length} vụ)</div>
+          <div className="overflow-auto max-h-[480px] border border-slate-200 rounded-lg">
+            <table className="w-full text-sm">
+              <thead className="bg-slate-50 sticky top-0"><tr><th className="p-2 text-left">Kỳ</th><th className="p-2">Số vụ</th></tr></thead>
+              <tbody>
+                {dsKyHienThi(kqAd.anDiemTheoKy).map(([id, ds]) => (
+                  <React.Fragment key={id || "none"}>
+                    <tr className="border-t border-slate-100">
+                      <td className="p-2">
+                        <button onClick={() => setMoKyAd(moKyAd === id ? null : id)} className="text-indigo-600 hover:underline">
+                          {id ? (kyTen[id] || "(kỳ đã xoá)") : "(chưa gán kỳ)"}
+                        </button>
+                      </td>
+                      <td className="p-2 text-center font-semibold">{ds.length}</td>
+                    </tr>
+                    {moKyAd === id && (
+                      <tr><td colSpan={2} className="p-2 bg-slate-50">
+                        <KtslBangDong dong={ds.map(v => ({ maVuAn: v.id, vu: v, chiTiet: v.ksvChinh || "—" }))} kyTen={kyTen} onMoVu={onMoVu} onSuaKy={onSuaKy} />
+                      </td></tr>
+                    )}
+                  </React.Fragment>
+                ))}
+                {kqAd.anDiemList.length === 0 && <tr><td colSpan={2} className="p-3 text-center text-slate-400">Chưa có vụ nào đánh dấu "Án điểm".</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div>
+          <div className="font-semibold text-sm mb-2">Án xét xử rút kinh nghiệm — theo kỳ xét xử xong ({kqAd.rutKNList.length} vụ)</div>
+          <div className="overflow-auto max-h-[480px] border border-slate-200 rounded-lg">
+            <table className="w-full text-sm">
+              <thead className="bg-slate-50 sticky top-0"><tr><th className="p-2 text-left">Kỳ</th><th className="p-2">Số vụ</th></tr></thead>
+              <tbody>
+                {dsKyHienThi(kqAd.rutKNTheoKy).map(([id, ds]) => (
+                  <React.Fragment key={id || "none"}>
+                    <tr className="border-t border-slate-100">
+                      <td className="p-2">
+                        <button onClick={() => setMoKyRk(moKyRk === id ? null : id)} className="text-indigo-600 hover:underline">
+                          {id ? (kyTen[id] || "(kỳ đã xoá)") : "(chưa gán kỳ)"}
+                        </button>
+                      </td>
+                      <td className="p-2 text-center font-semibold">{ds.length}</td>
+                    </tr>
+                    {moKyRk === id && (
+                      <tr><td colSpan={2} className="p-2 bg-slate-50">
+                        <KtslBangDong dong={ds.map(v => ({ maVuAn: v.id, vu: v, chiTiet: `${v.soBanAn ? "Bản án " + v.soBanAn + " — " : ""}${fmtDate(v.ngayQuyetDinh)}` }))} kyTen={kyTen} onMoVu={onMoVu} onSuaKy={onSuaKy} />
+                      </td></tr>
+                    )}
+                  </React.Fragment>
+                ))}
+                {kqAd.rutKNList.length === 0 && <tr><td colSpan={2} className="p-3 text-center text-slate-400">Chưa có vụ nào xét xử xong với "Phiên toà rút kinh nghiệm".</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>)}
+      {xemVu && <ChiTietVuAnModal vuAnId={xemVu} onDong={() => setXemVu(null)} />}
+      {suaKy && <SuaKyModal suKien={suaKy} danhSachKy={dsKy} onDong={() => setSuaKy(null)} onXong={() => { setSuaKy(null); addToast("Đã sửa kỳ — bấm chạy lại để kiểm tra."); }} />}
+    </div>
+  );
+}
+
 function KiemTraSoLieuModule() {
   const dsKy = useCollectionCache("kybaocao:desc", () => db.collection("kybaocao").orderBy("ngayBatDau", "desc"));
   const listBaoCao = useMemo(() => dsKy.filter(k => k.loai !== "luu_tru"), [dsKy]);
@@ -25087,7 +25210,6 @@ function KiemTraSoLieuModule() {
   const [kqLoi, setKqLoi] = useState(null);
   const [kqBieu, setKqBieu] = useState(null);
   const [kqTd, setKqTd] = useState(null);
-  const [kqAd, setKqAd] = useState(null);
   const [moNhom, setMoNhom] = useState(null);
   const [xemVu, setXemVu] = useState(null);
   const [suaKy, setSuaKy] = useState(null);
@@ -25097,9 +25219,6 @@ function KiemTraSoLieuModule() {
   const [cheDoTd, setCheDoTd] = useState("khoi_to_moi");
   const [chiNguonMoi, setChiNguonMoi] = useState(false);
   const [kyTdChon, setKyTdChon] = useState(new Set());
-  // Khối 5 — kỳ đang mở rộng xem danh sách (null = chưa mở dòng nào)
-  const [moKyAd, setMoKyAd] = useState(null);
-  const [moKyRk, setMoKyRk] = useState(null);
 
   const chay = async (fn, set) => {
     setDang(true); setLoi(""); set(null);
@@ -25127,13 +25246,6 @@ function KiemTraSoLieuModule() {
   );
   const nhomObj = KTSL_NHOM_TOI.find(n => n.id === nhomToi);
   const dsDieu = ktslDocDsDieu(nhomToi === "tuy_chinh" ? dieuTuyChinh : nhomObj.dieu);
-  // Khối 5 — thứ tự hiển thị theo ĐÚNG thứ tự dsKy (đã sort desc theo ngayBatDau), kỳ "null" (chưa
-  // gán, dữ liệu cũ trước khi có tính năng này) luôn xếp cuối.
-  const dsKyHienThiKhoi5 = (map) => {
-    const rows = dsKy.filter(k => map.has(k.id)).map(k => [k.id, map.get(k.id)]);
-    if (map.has(null)) rows.push([null, map.get(null)]);
-    return rows;
-  };
 
   return (
     <div className="space-y-4 pb-10">
@@ -25278,73 +25390,7 @@ function KiemTraSoLieuModule() {
         </div>)}
       </div>)}
 
-      {khoi === "andiem" && (<div className="space-y-3">
-        <div className="text-sm text-slate-600">
-          <b>Án điểm</b> tính vào kỳ ĐƯỢC TÍCH (kỳ hiện hành lúc tích chọn "Án điểm", không phải kỳ
-          thụ lý/giải quyết của vụ). <b>Án xét xử rút kinh nghiệm</b> tính vào kỳ XÉT XỬ XONG (kỳ
-          hoàn thành với hình thức "Đã xét xử") — đánh dấu "Phiên toà rút kinh nghiệm" mà chưa xét
-          xử xong, hoặc cuối cùng giải quyết hình thức khác, thì chưa tính.
-        </div>
-        {nutChay("Thống kê", () => chay(() => ktslAnDiemRutKN(), setKqAd), false)}
-        {kqAd && (<div className="grid md:grid-cols-2 gap-4">
-          <div>
-            <div className="font-semibold text-sm mb-2">Án điểm — theo kỳ được tích ({kqAd.anDiemList.length} vụ)</div>
-            <div className="overflow-auto max-h-[480px] border border-slate-200 rounded-lg">
-              <table className="w-full text-sm">
-                <thead className="bg-slate-50 sticky top-0"><tr><th className="p-2 text-left">Kỳ</th><th className="p-2">Số vụ</th></tr></thead>
-                <tbody>
-                  {dsKyHienThiKhoi5(kqAd.anDiemTheoKy).map(([id, ds]) => (
-                    <React.Fragment key={id || "none"}>
-                      <tr className="border-t border-slate-100">
-                        <td className="p-2">
-                          <button onClick={() => setMoKyAd(moKyAd === id ? null : id)} className="text-indigo-600 hover:underline">
-                            {id ? (kyTen[id] || "(kỳ đã xoá)") : "(chưa gán kỳ)"}
-                          </button>
-                        </td>
-                        <td className="p-2 text-center font-semibold">{ds.length}</td>
-                      </tr>
-                      {moKyAd === id && (
-                        <tr><td colSpan={2} className="p-2 bg-slate-50">
-                          <KtslBangDong dong={ds.map(v => ({ maVuAn: v.id, vu: v, chiTiet: v.ksvChinh || "—" }))} kyTen={kyTen} onMoVu={onMoVu} onSuaKy={onSuaKy} />
-                        </td></tr>
-                      )}
-                    </React.Fragment>
-                  ))}
-                  {kqAd.anDiemList.length === 0 && <tr><td colSpan={2} className="p-3 text-center text-slate-400">Chưa có vụ nào đánh dấu "Án điểm".</td></tr>}
-                </tbody>
-              </table>
-            </div>
-          </div>
-          <div>
-            <div className="font-semibold text-sm mb-2">Án xét xử rút kinh nghiệm — theo kỳ xét xử xong ({kqAd.rutKNList.length} vụ)</div>
-            <div className="overflow-auto max-h-[480px] border border-slate-200 rounded-lg">
-              <table className="w-full text-sm">
-                <thead className="bg-slate-50 sticky top-0"><tr><th className="p-2 text-left">Kỳ</th><th className="p-2">Số vụ</th></tr></thead>
-                <tbody>
-                  {dsKyHienThiKhoi5(kqAd.rutKNTheoKy).map(([id, ds]) => (
-                    <React.Fragment key={id || "none"}>
-                      <tr className="border-t border-slate-100">
-                        <td className="p-2">
-                          <button onClick={() => setMoKyRk(moKyRk === id ? null : id)} className="text-indigo-600 hover:underline">
-                            {id ? (kyTen[id] || "(kỳ đã xoá)") : "(chưa gán kỳ)"}
-                          </button>
-                        </td>
-                        <td className="p-2 text-center font-semibold">{ds.length}</td>
-                      </tr>
-                      {moKyRk === id && (
-                        <tr><td colSpan={2} className="p-2 bg-slate-50">
-                          <KtslBangDong dong={ds.map(v => ({ maVuAn: v.id, vu: v, chiTiet: `${v.soBanAn ? "Bản án " + v.soBanAn + " — " : ""}${fmtDate(v.ngayQuyetDinh)}` }))} kyTen={kyTen} onMoVu={onMoVu} onSuaKy={onSuaKy} />
-                        </td></tr>
-                      )}
-                    </React.Fragment>
-                  ))}
-                  {kqAd.rutKNList.length === 0 && <tr><td colSpan={2} className="p-3 text-center text-slate-400">Chưa có vụ nào xét xử xong với "Phiên toà rút kinh nghiệm".</td></tr>}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>)}
-      </div>)}
+      {khoi === "andiem" && <AnDiemRutKNPanel />}
 
       {xemVu && <ChiTietVuAnModal vuAnId={xemVu} onDong={() => setXemVu(null)} />}
       {suaKy && <SuaKyModal suKien={suaKy} danhSachKy={dsKy} onDong={() => setSuaKy(null)} onXong={() => { setSuaKy(null); addToast("Đã sửa kỳ — bấm chạy lại để kiểm tra."); }} />}

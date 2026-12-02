@@ -2,6 +2,30 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Thêm tab "Án điểm / Rút KN" ngay trong "Án đã giải quyết" (2026-12-02, `qlahs-sup.html`, nhánh `main`, CHƯA push/deploy — chỉ compile-check qua Babel)
+
+Theo yêu cầu Dũng ngay sau khi hỏi "xem thống kê án điểm/rút kinh nghiệm ở đâu" — thống kê này lúc
+đầu chỉ nằm trong Cài đặt → Kiểm tra số liệu (công cụ audit, ít người vào), Dũng muốn có ngay trong
+module "Án đã giải quyết" (sidebar chính) để tra cứu nhanh hơn, không cần vào Cài đặt.
+
+**Tách khối JSX + state của tab "5. Án điểm / Rút KN" (`KiemTraSoLieuModule`) thành component dùng
+chung `AnDiemRutKNPanel()`** (đặt trước `KiemTraSoLieuModule`, tự quản lý toàn bộ state của chính
+nó — kỳ, kết quả, modal `ChiTietVuAnModal`/`SuaKyModal` — không còn lệ thuộc state của component
+cha) — để nhúng độc lập được ở nhiều nơi mà không trùng lặp code. `KiemTraSoLieuModule`'s tab
+"andiem" giờ chỉ còn `<AnDiemRutKNPanel />`, đã xoá hết state/helper chỉ dùng riêng cho khối đó
+(`kqAd`/`moKyAd`/`moKyRk`/`dsKyHienThiKhoi5`).
+
+**`AnDaGiaiQuyetModule`** thêm 1 nút tab mới **"Án điểm / Rút KN"** (cạnh "Án huỷ", sau dấu `|`
+phân cách, cùng hàng 2 nhóm tab cũ) — bấm vào render thẳng `<AnDiemRutKNPanel />` thay cho bảng
+danh sách/`PanelDaXetXu`. Ẩn luôn hàng ô tìm kiếm/lọc KSV/lọc kỳ ở đầu trang khi đang ở tab này
+(không áp dụng gì cho panel thống kê, để tránh hiểu nhầm là cần gõ/lọc ở đó).
+
+Đã compile-check qua `@babel/core`+`@babel/preset-react` (cài tạm trong scratchpad) — sạch, không
+lỗi cú pháp. **CHƯA push/deploy, CHƯA kiểm chứng qua UI thật** — cần: mở "Án đã giải quyết", bấm
+tab "Án điểm / Rút KN", bấm "Thống kê", xác nhận ra đúng 2 bảng y hệt bản ở Cài đặt → Kiểm tra số
+liệu; quay lại Cài đặt → Kiểm tra số liệu xác nhận tab "5. Án điểm / Rút KN" vẫn hoạt động đúng
+(không bị ảnh hưởng bởi việc tách component).
+
 ## Dòng chữ xám hướng dẫn gõ "KTVA <số>" ở mọi ô tìm kiếm + nâng cấp `khopSoQdKtva` nhận tiền tố "KTVA" (2026-12-02, `qlahs-sup.html`, nhánh `main`, ĐÃ push + DEPLOY `qlahs-sup.web.app` VÀ `qlahsp2.web.app` (production) — chỉ compile-check qua Babel, CHƯA kiểm chứng qua UI thật)
 
 Theo yêu cầu Dũng: thêm 1 dòng chữ xám mờ nhỏ ngay dưới MỌI ô tìm kiếm có khớp Số QĐ KTVA, hướng
