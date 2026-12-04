@@ -21560,6 +21560,7 @@ function PhanCongHoSoModule() {
     setDangXuatAnTon(true);
     try {
       const byVu = await batchLayBiCanList(dsVu.map(v => v.id));
+      const dmTenAnTon = taoDanhMucByTen(DANH_MUC_TOI_DANH_MAM);
       const wb = new ExcelJS.Workbook();
       const VIEN = { style: "thin", color: { argb: "FF000000" } };
       const oVien = { top: VIEN, left: VIEN, bottom: VIEN, right: VIEN };
@@ -21577,7 +21578,7 @@ function PhanCongHoSoModule() {
       const ghiSheet = (mauGd, tenSheet, tieuDe, ds, cot) => {
         const dau = cot === "gd" ? "Giai đoạn" : "Kiểm sát viên";
         const TIEU_DE = ["STT", "Lãnh đạo phụ trách", dau, "KSV hỗ trợ", "Tên vụ án", "Điều", "Số/Ngày QĐ KTVA", "Bị can", "SL BC", "Ghi chú", "Cam đoan HT tháng 12", "Mã vụ án ngành"];
-        const DO_RONG = [5, 14, cot === "gd" ? 12 : 17, 15, 32, 7, 15, 24, 6, 18, 9, 27];
+        const DO_RONG = [5, 14, cot === "gd" ? 12 : 17, 15, 32, 9, 15, 24, 6, 18, 9, 27];
         const ws = wb.addWorksheet(taoTenSheet(tenSheet));
         ws.addRow([`${tieuDe} — ${ds.length} vụ (xuất ngày ${ngayXuat})`]);
         ws.mergeCells(1, 1, 1, TIEU_DE.length);
@@ -21591,9 +21592,27 @@ function PhanCongHoSoModule() {
         ds.forEach(({ v, ksv, gd }) => {
           const bcs = byVu[v.id] || [];
           const ten = bcs.slice(0, 3).map(b => b.hoTen).filter(Boolean).join(", ") + (bcs.length > 3 ? " và đồng phạm" : "");
-          const bcChinh = bcs.length ? chonBiCanChinh(bcs) : null;
-          const nguonDieu = bcChinh?.dieuLuatBC?.[0] || bcChinh?.toiDanh?.[0] || v.dieuLuat || "";
-          const soDieu = (String(nguonDieu).match(/Điều\s*(\d+[a-zA-Z]*)/i) || String(nguonDieu).match(/^\s*(\d+[a-zA-Z]*)\s*$/) || [])[1] || nguonDieu;
+          // Cột "Điều": gom SỐ điều của mọi bị can (tra tên tội danh trong danh mục nếu thiếu mã), bỏ trùng;
+          // vụ chưa có bị can thì lấy từ điều luật cấp vụ (có thể gồm nhiều điều ngăn bằng ";").
+          const laySo = (chuoi) => {
+            const c = String(chuoi || "");
+            const m = [...c.matchAll(/Điều\s*(\d+[a-zA-Z]*)/gi)].map(x => x[1]);
+            if (m.length) return m;
+            if (/^\s*\d+[a-zA-Z]*\s*$/.test(c)) return [c.trim()];
+            const tra = dmTenAnTon.get(chuanHoaTenToiDanh(c));
+            return tra ? [...String(tra).matchAll(/Điều\s*(\d+[a-zA-Z]*)/gi)].map(x => x[1]) : [];
+          };
+          const dsSo = [];
+          const them = (arr) => arr.forEach(x => { if (!dsSo.includes(x)) dsSo.push(x); });
+          if (bcs.length) {
+            const bcSapXep = [chonBiCanChinh(bcs), ...bcs].filter(Boolean);
+            bcSapXep.forEach(b => {
+              const n = Math.max((b.dieuLuatBC || []).length, (b.toiDanh || []).length);
+              for (let k = 0; k < n; k++) them(laySo(b.dieuLuatBC?.[k]).length ? laySo(b.dieuLuatBC?.[k]) : laySo(b.toiDanh?.[k]));
+            });
+          }
+          if (!dsSo.length) String(v.dieuLuat || "").split(/[;,]/).forEach(p => them(laySo(p)));
+          const soDieu = dsSo.length ? dsSo.join(", ") : (v.dieuLuat || "");
           const ngayKt = v.ngayQdKtva ? fmtDate(v.ngayQdKtva).replace(/\//g, ".") : "";
           const qdKt = [v.soQdKtva, ngayKt].filter(Boolean).join("/");
           const r = ws.addRow([++stt, v.lanhDaoPhuTrach || "", cot === "gd" ? NHAN_GIAI_DOAN[gd] : ksv, [].concat(v.ksvHoTro || []).filter(Boolean).join(", "), v.tenVu || "", soDieu, qdKt, ten, bcs.length, "", "", v.maNganhCap || ""]);
