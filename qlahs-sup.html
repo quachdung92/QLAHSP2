@@ -24,6 +24,7 @@
 <script src="https://unpkg.com/@babel/standalone@7.25.6/babel.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
@@ -21556,17 +21557,29 @@ function PhanCongHoSoModule() {
   // kieuXuat: "theo_gd" = 3 tab tổng + tab ĐT/TT/XX từng KSV (như cũ); "gop" = mỗi KSV 1 sheet chứa
   // cả 3 giai đoạn, thêm cột Giai đoạn (2026-10-27). Mọi sheet đặt sẵn in A4 ngang, vừa chiều rộng.
   const [kieuXuat, setKieuXuat] = useState("theo_gd");
+  const danhMucAnTon = useDanhMucToiDanh();
   const xuatAnTonTheoKsv = async () => {
     setDangXuatAnTon(true);
     try {
       const byVu = await batchLayBiCanList(dsVu.map(v => v.id));
-      const dmTenAnTon = taoDanhMucByTen(DANH_MUC_TOI_DANH_MAM);
-      const wb = new ExcelJS.Workbook();
+      const dmTenAnTon = taoDanhMucByTen([...DANH_MUC_TOI_DANH_MAM, ...(danhMucAnTon || [])]);
+      // Chuẩn hoá mạnh (bỏ dấu câu/khoảng trắng thừa) để khớp tên tội danh dù ghi hơi khác
+      const chuanManh = (t) => chuanHoaTenToiDanh(t).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+      const dsDm = [...DANH_MUC_TOI_DANH_MAM, ...(danhMucAnTon || [])]
+        .map(d => ({ k: chuanManh(d.tenToiDanh), dl: d.dieuLuat, moi: d.namBLHS === "2025" }))
+        .sort((a, b) => (b.moi - a.moi) || (b.k.length - a.k.length));
+      const traTenManh = (c) => {
+        const k = chuanManh(c);
+        if (k.length < 12) return "";
+        const hit = dsDm.find(d => d.k === k) || dsDm.find(d => d.k.length >= 12 && (k.includes(d.k) || d.k.includes(k)));
+        return hit ? hit.dl : "";
+      };
+      let wb = new ExcelJS.Workbook();
       const VIEN = { style: "thin", color: { argb: "FF000000" } };
       const oVien = { top: VIEN, left: VIEN, bottom: VIEN, right: VIEN };
       const VIET_TAT = { dieu_tra: "ĐT", truy_to: "TT", xet_xu: "XX" };
       const ngayXuat = new Date().toLocaleDateString("vi-VN");
-      const tenSheetDung = new Set();
+      let tenSheetDung = new Set();
       const taoTenSheet = (goc) => {
         const sach = goc.replace(/[\/?*\[\]:]/g, " ");
         let ten = sach.slice(0, 31), n = 1;
@@ -21599,7 +21612,7 @@ function PhanCongHoSoModule() {
             const m = [...c.matchAll(/Điều\s*(\d+[a-zA-Z]*)/gi)].map(x => x[1]);
             if (m.length) return m;
             if (/^\s*\d+[a-zA-Z]*\s*$/.test(c)) return [c.trim()];
-            const tra = dmTenAnTon.get(chuanHoaTenToiDanh(c));
+            const tra = dmTenAnTon.get(chuanHoaTenToiDanh(c)) || traTenManh(c);
             return tra ? [...String(tra).matchAll(/Điều\s*(\d+[a-zA-Z]*)/gi)].map(x => x[1]) : [];
           };
           const dsSo = [];
@@ -21631,6 +21644,30 @@ function PhanCongHoSoModule() {
           .sort((x, y) => x.ksv.localeCompare(y.ksv, "vi") || (x.v.tenVu || "").localeCompare(y.v.tenVu || "", "vi"));
       });
       const dsKsvTen = [...new Set(THU_TU_GIAI_DOAN.flatMap(gd => dsTheoGd[gd].map(x => x.ksv)))].sort((x, y) => x.localeCompare(y, "vi"));
+      if (kieuXuat === "zip") {
+        // Mỗi KSV 1 file .xlsx (có sheet tổng + sheet từng giai đoạn), nén chung 1 file .zip
+        const zip = new JSZip();
+        const tenFileDung = new Set();
+        for (const ksv of dsKsvTen) {
+          wb = new ExcelJS.Workbook(); tenSheetDung = new Set();
+          const dsAll = THU_TU_GIAI_DOAN.flatMap(gd => dsTheoGd[gd].filter(x => x.ksv === ksv));
+          ghiSheet("dieu_tra", "Tổng", `ÁN TỒN — ${ksv}`, dsAll, "gd");
+          THU_TU_GIAI_DOAN.forEach(gd => {
+            const ds = dsTheoGd[gd].filter(x => x.ksv === ksv);
+            if (ds.length) ghiSheet(gd, NHAN_GIAI_DOAN[gd], `ÁN TỒN ${NHAN_GIAI_DOAN[gd].toUpperCase()} — ${ksv}`, ds, "ksv");
+          });
+          let ten = ksv.replace(/[\/:*?"<>|]/g, " ").trim() || "KSV", n = 1;
+          while (tenFileDung.has(ten.toLowerCase())) ten = `${ksv.replace(/[\/:*?"<>|]/g, " ").trim()} ${++n}`;
+          tenFileDung.add(ten.toLowerCase());
+          zip.file(`${ten}.xlsx`, await wb.xlsx.writeBuffer());
+        }
+        const blob = await zip.generateAsync({ type: "blob" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url; a.download = `An_ton_tung_KSV_${new Date().toISOString().slice(0, 10)}.zip`;
+        a.click(); URL.revokeObjectURL(url);
+        return;
+      }
       if (kieuXuat === "gop") {
         // Mỗi KSV 1 sheet: sắp ĐT → TT → XX, trong giai đoạn theo tên vụ
         dsKsvTen.forEach(ksv => {
@@ -21843,6 +21880,7 @@ function PhanCongHoSoModule() {
                   className="border border-slate-300 rounded-lg px-2 py-1.5 text-sm bg-white" title="Kiểu xuất án tồn">
             <option value="theo_gd">Án tồn: chia sheet theo giai đoạn</option>
             <option value="gop">Án tồn: mỗi KSV 1 sheet (gộp giai đoạn)</option>
+            <option value="zip">Án tồn: file ZIP, mỗi KSV 1 file</option>
           </select>
           <button onClick={xuatAnTonTheoKsv} disabled={dangXuatAnTon || dangTai}
                   className="px-3 py-1.5 bg-white border border-slate-300 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50 disabled:opacity-50">
