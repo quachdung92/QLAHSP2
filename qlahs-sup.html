@@ -21661,6 +21661,28 @@ function PhanCongHoSoModule() {
           tenFileDung.add(ten.toLowerCase());
           zip.file(`${ten}.xlsx`, await wb.xlsx.writeBuffer());
         }
+        // Thêm mỗi lãnh đạo phụ trách 1 file (tên "LĐ <tên>"), sắp theo KSV rồi giai đoạn, tên vụ
+        const theoLdZip = new Map();
+        dsVu.forEach(v => {
+          const ld = (v.lanhDaoPhuTrach || "").trim() || "(chưa gán)";
+          if (!theoLdZip.has(ld)) theoLdZip.set(ld, []);
+          theoLdZip.get(ld).push({ v, gd: v.coQuanThuLy, ksv: v.ksvChinh || "(chưa gán KSV)" });
+        });
+        const thuTuGdZip = (g) => THU_TU_GIAI_DOAN.indexOf(g);
+        for (const [ld, ds] of [...theoLdZip.entries()].sort((x, y) => x[0].localeCompare(y[0], "vi"))) {
+          ds.sort((x, y) => x.ksv.localeCompare(y.ksv, "vi") || thuTuGdZip(x.gd) - thuTuGdZip(y.gd) || (x.v.tenVu || "").localeCompare(y.v.tenVu || "", "vi"));
+          wb = new ExcelJS.Workbook(); tenSheetDung = new Set();
+          ghiSheet("dieu_tra", "Tổng", `ÁN TỒN — LÃNH ĐẠO ${ld} (sắp theo KSV)`, ds, "ksv");
+          THU_TU_GIAI_DOAN.forEach(gd => {
+            const dg = ds.filter(x => x.gd === gd);
+            if (dg.length) ghiSheet(gd, NHAN_GIAI_DOAN[gd], `ÁN TỒN ${NHAN_GIAI_DOAN[gd].toUpperCase()} — LÃNH ĐẠO ${ld}`, dg, "ksv");
+          });
+          let ten = `LĐ ${ld}`.replace(/[\/:*?"<>|]/g, " ").trim(), n = 1;
+          const goc = ten;
+          while (tenFileDung.has(ten.toLowerCase())) ten = `${goc} ${++n}`;
+          tenFileDung.add(ten.toLowerCase());
+          zip.file(`${ten}.xlsx`, await wb.xlsx.writeBuffer());
+        }
         const blob = await zip.generateAsync({ type: "blob" });
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
