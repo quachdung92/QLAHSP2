@@ -52,7 +52,7 @@ khi qua an toàn. **CHƯA chạy thử `mo_qlva.bat` thật** (không tự gọi
 chính phiên này để tránh lồng session) — chỉ viết theo đúng pattern đã kiểm chứng ở `deploy.bat`,
 nên Dũng tự double-click thử 1 lần cho chắc.
 
-## In bìa hồ sơ HÀNG LOẠT — chọn nhiều vụ, tự dàn trang (tối đa 4 vụ/trang A4), ở tab "Danh sách vụ án" (2026-12-05, `qlahs-sup.html`, nhánh `main`, CHƯA commit/push/deploy lần sửa vị trí — chỉ compile-check qua Babel, CHƯA kiểm chứng qua UI thật)
+## In bìa hồ sơ HÀNG LOẠT — chọn nhiều vụ, tự dàn trang (tối đa 4 vụ/trang A4), ở tab "Danh sách vụ án" (2026-12-05, `qlahs-sup.html`, nhánh `main`, commit `9eba3a6`, ĐÃ push + DEPLOY `qlahs-sup.web.app` VÀ `qlahsp2.web.app` (production) — chỉ compile-check qua Babel + smoke test (cả 2 URL tải sạch, `curl` ra 200), CHƯA kiểm chứng qua UI thật với dữ liệu Supabase thật)
 
 **Sửa lại vị trí ngay sau khi deploy lần đầu** — Dũng: "tôi nhầm phần in bìa hồ sơ hàng loạt tôi
 muốn ở tab main là tab danh sách vụ án" (bản đầu đặt nhầm ở Dashboard, xem mô tả tính năng dưới
@@ -118,9 +118,10 @@ tin/QR đúng vụ (không lẫn giữa các vụ); (4) bấm "In" (hoặc Ctrl+
 trang A4 đúng tách rời, không bị nhãn tràn sang trang khác giữa chừng; (5) xác nhận Dashboard trở
 lại đúng y hệt trước (không còn nút/sót gì của tính năng này); (6) xác nhận tính năng cũ "🖨 In
 bìa hồ sơ" (1 vụ, 3 bản) ở `ThemVuAnForm`/`SuaVuAnForm` vẫn hoạt động y hệt trước (không bị ảnh
-hưởng bởi việc tách `BiaHoSoNhan`). **Chưa commit/push/deploy lần sửa vị trí này** — đang chờ xong
-bước compile-check rồi mới đẩy lên, theo đúng quy trình (`kiem_tra_an_toan.bat` xác nhận an toàn
-trước khi commit).
+hưởng bởi việc tách `BiaHoSoNhan`). Đã commit (`9eba3a6`) + push + deploy CẢ `qlahs-sup.web.app`
+LẪN `qlahsp2.web.app` (production) theo yêu cầu trực tiếp của Dũng — `kiem_tra_an_toan.bat` xác
+nhận không có bản mới/xung đột trước khi commit, `curl` cả 2 URL sau deploy ra `200` — vẫn nên tự
+kiểm chứng qua UI thật trước khi tin tưởng tuyệt đối.
 
 ## Thêm tab "Án điểm / Rút KN" ngay trong "Án đã giải quyết" (2026-12-02, `qlahs-sup.html`, nhánh `main`, commit `da75c40`, ĐÃ push + DEPLOY `qlahs-sup.web.app` VÀ `qlahsp2.web.app` (production) — chỉ compile-check qua Babel + smoke test (trang tải sạch, qlahs-sup.web.app xác nhận 0 lỗi console thật), CHƯA đăng nhập kiểm chứng qua UI thật)
 
