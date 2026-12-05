@@ -2,6 +2,56 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Công cụ `kiem_tra_an_toan.bat` — 1-click kiểm tra GitHub trước khi deploy/mở Claude Code + SỬA BUG `deploy.bat` đẩy nhầm bản Firestore cũ lên production (2026-12-05, nhánh `main`, commit `c521e30`, ĐÃ push — không ảnh hưởng `qlahs-sup.html`/dữ liệu Supabase, chỉ là công cụ hạ tầng, đã tự kiểm chứng bằng git repo giả lập)
+
+Theo yêu cầu Dũng ngay sau khi deploy tính năng "In bìa hồ sơ hàng loạt" ở trên: "tạo cho tôi 1 công
+cụ 1 click để tự biết công cụ có tính năng trước khi chạy nếu phát hiện bản mới hơn hoặc conflict
+thì cảnh báo ... git pull về trước đi".
+
+**`kiem_tra_an_toan.bat` (file mới, double-click được riêng, hoặc để các công cụ khác tự gọi)** —
+`git fetch origin main` rồi so `HEAD`/`origin/main`/`merge-base` để biết đúng 1 trong 4 tình huống:
+- **Đã mới nhất** — không làm gì, báo "an toàn".
+- **Máy này CŨ hơn** (bản mới trên GitHub) — in ra danh sách commit mới (`git log --oneline
+  HEAD..origin/main`) rồi tự `git pull --ff-only`; nếu đang có thay đổi CHƯA lưu (`git status
+  --porcelain` khác rỗng — kể cả file chưa track), tự `git stash push -u` cất sang 1 bên trước,
+  pull xong rồi `git stash pop` dán lại — **dán lại bị xung đột** (hiếm, chỉ khi cùng dòng vừa sửa
+  dở vừa bị bản mới đổi) thì CẢNH BÁO rõ, giữ nguyên stash (không mất gì), bảo mở Claude Code xử lý
+  tiếp — KHÔNG tự sửa.
+- **Máy này có thay đổi CHƯA đẩy lên** (chưa push) — chỉ nhắc, không chặn gì (đây là tình huống
+  bình thường khi đang code).
+- **RẼ NHÁNH/xung đột thật** (máy này và GitHub cùng có commit riêng không liên quan) — CẢNH BÁO
+  rõ, **KHÔNG tự động gộp gì cả**, để nguyên repo, bảo mở Claude Code xử lý trước khi làm tiếp.
+
+Trả về mã thoát (exit code) cho công cụ gọi nó biết có nên tiếp tục: `0` = an toàn, `1` = có vấn đề/
+xung đột (không nên làm việc rủi ro như deploy), `2` = không vào được mạng (vẫn tiếp tục được với
+dữ liệu hiện có, giống cách `mo_qlva.bat` cũ đã chấp nhận). Double-click chạy riêng thì tự `pause`
+ở cuối cho đọc kết quả; được `call` từ công cụ khác (truyền kèm 1 tham số bất kỳ) thì không `pause`,
+chạy liền mạch.
+
+**`deploy.bat` — gọi `kiem_tra_an_toan.bat` trước khi hiện menu, chặn hẳn deploy nếu phát hiện xung
+đột.** Tiện thể phát hiện + sửa 1 **bug thật đang tồn tại từ trước**: `deploy.bat` (file Dũng double-
+click) vẫn đang đẩy **`qlva.html`/`qlva-dev.html`** (bản Firestore CŨ, trước khi dự án chuyển hẳn
+sang Supabase) lên cả 2 đích, **lệch hẳn** với `deploy.sh` (file dùng qua Claude Code) đã đúng từ
+lâu — đẩy `qlahs-sup.html`. Nếu Dũng từng bấm "2. PRODUCTION" trên `deploy.bat` thật, sẽ vô tình
+đưa `qlahsp2.web.app` **lùi về bản Firestore cũ** (mất hết tính năng Supabase) mà không biết. Mục
+"TEST" cũng trỏ nhầm `qlahs-test.web.app` (site Firestore cũ) thay vì `qlahs-sup.web.app` (site thử
+Supabase thật đang dùng). Đã sửa khớp đúng `deploy.sh`: cả "TEST" (`qlahs-sup.web.app`) lẫn
+"PRODUCTION" (`qlahsp2.web.app`) đều dùng `qlahs-sup.html`.
+
+**`mo_qlva.bat`** — đổi `git pull` trần (không cảnh báo gì) sang gọi `kiem_tra_an_toan.bat` (vẫn mở
+Claude Code tiếp tục dù phát hiện vấn đề, vì đó chính là nơi xử lý — chỉ không còn pull mù im lặng).
+
+**Đã kiểm chứng đầy đủ bằng git repo giả lập trong scratchpad** (KHÔNG đụng repo/dữ liệu thật) — dựng
+1 "remote" bare + nhiều "local" clone để tái hiện đúng cả 4 tình huống ở trên: (1) mới nhất → exit 0;
+(2) có bản mới + đang có file chưa track → tự stash→pull→pop sạch, không mất gì, exit 0; (3) có
+thay đổi chưa push → chỉ cảnh báo, exit 0; (4) rẽ nhánh thật (2 bên tự commit riêng không liên
+quan) → CẢNH BÁO, exit 1, xác nhận KHÔNG đụng gì vào repo (`git status`/`git stash list`/`git log`
+y hệt trước khi chạy). Đã chạy thử `deploy.bat` thật (chọn "0. Huỷ" ngay ở menu, không chạm tới
+bước "YES" xác nhận production) xác nhận gọi đúng `kiem_tra_an_toan.bat` trước, hiện đúng menu sau
+khi qua an toàn. **CHƯA chạy thử `mo_qlva.bat` thật** (không tự gọi `claude "/init"` lồng trong
+chính phiên này để tránh lồng session) — chỉ viết theo đúng pattern đã kiểm chứng ở `deploy.bat`,
+nên Dũng tự double-click thử 1 lần cho chắc.
+
 ## In bìa hồ sơ HÀNG LOẠT — chọn nhiều vụ, tự dàn trang (tối đa 4 vụ/trang A4), mở từ Dashboard (2026-12-05, `qlahs-sup.html`, nhánh `main`, commit `cd9dbe6`, ĐÃ push + DEPLOY `qlahs-sup.web.app` VÀ `qlahsp2.web.app` (production) — chỉ compile-check qua Babel + smoke test (cả 2 URL tải sạch, `curl` ra 200), CHƯA kiểm chứng qua UI thật với dữ liệu Supabase thật)
 
 Theo yêu cầu Dũng: "In bìa hồ sơ" đã có (xem mục "In bìa hồ sơ..." ở dưới) chỉ in được **1 vụ/lần**
