@@ -976,7 +976,7 @@ function layDieuLuatVietTatBia(tenArr, dieuLuatArr) {
 }
 
 // Dựng dữ liệu bìa hồ sơ (shape mà BiaHoSoNhan/BiaHoSoModal cần) THẲNG từ 1 doc "vuan" đã lưu + bị
-// can đã tải — dùng cho in bìa hồ sơ HÀNG LOẠT (xem ChonVuInBiaHoSoModal/InBiaHoSoHangLoatModal,
+// can đã tải — dùng cho in bìa hồ sơ HÀNG LOẠT (xem DanhSachPanel/InBiaHoSoHangLoatModal,
 // 2026-12-05). KHÁC `moInBia` trong SuaVuAnForm (đọc từ STATE đang gõ trên form, có thể chưa lưu) —
 // ở đây luôn đọc từ dữ liệu ĐÃ LƯU vì in hàng loạt chọn thẳng từ danh sách vụ án, không qua form sửa.
 function duLieuBiaTuVuAn(v, biCanList) {
@@ -7989,7 +7989,7 @@ function LocKsvComboBox({ dsKsv, ksv, onDoi }) {
 // Hàm chiaNhoDsId (chia lô 30 item cho mệnh đề "in") ĐÃ BỎ (checklist Supabase mục 5) — Postgres
 // ANY() không giới hạn 30 item như Firestore, mọi call site giờ gọi thẳng 1 query duy nhất.
 
-function DanhSachPanel({ selectedId, onSelect }) {
+function DanhSachPanel({ selectedId, onSelect, cheDoChonBia, chonBia, onToggleChonBia, onChonNhieuBia, onBiaSanSang }) {
   const [list, setList] = useState([]);
   const [dangTai, setDangTai] = useState(true);
   const [giaiDoan, setGiaiDoan] = useState("tat_ca");
@@ -8236,7 +8236,7 @@ function DanhSachPanel({ selectedId, onSelect }) {
     moi.has(key) ? moi.delete(key) : moi.add(key);
     return moi;
   });
-  const soCotHien = 3 + DS_COT_TUY_CHON.length - cotAn.size;
+  const soCotHien = 3 + DS_COT_TUY_CHON.length - cotAn.size + (cheDoChonBia ? 1 : 0);
 
   const toggleMoRongBiCan = (id) => setMoRongBiCan(s => {
     const moi = new Set(s);
@@ -8324,6 +8324,26 @@ function DanhSachPanel({ selectedId, onSelect }) {
     else { setSortCot(cot); setSortChieu("asc"); }
   };
 
+  // In bìa hồ sơ hàng loạt (2026-12-05) — tick chọn THẲNG trên bảng này, dùng chung đúng bộ lọc/tìm
+  // kiếm đã có sẵn ở trên thay vì bắt gõ lại trong 1 modal riêng (xem ghi chú ở DanhSachVuAnModule).
+  const [dangChuanBiBia, setDangChuanBiBia] = useState(false);
+  const dsChonBiaArr = useMemo(() => chonBia ? [...chonBia.values()] : [], [chonBia]);
+  const soTrangBia = dsChonBiaArr.length ? Math.ceil(dsChonBiaArr.length / SO_BIA_MOI_TRANG_HANG_LOAT) : 0;
+  const inBiaDaChon = async () => {
+    if (!dsChonBiaArr.length) return;
+    setDangChuanBiBia(true);
+    try {
+      const byVu = await batchLayBiCanList(dsChonBiaArr.map(v => v.id));
+      const ds = dsChonBiaArr.map(v => duLieuBiaTuVuAn(v, byVu[v.id] || []));
+      onBiaSanSang(ds);
+    } catch (err) {
+      console.error(err);
+      addToast("Lỗi khi tải dữ liệu bị can để in: " + err.message, "error");
+    } finally {
+      setDangChuanBiBia(false);
+    }
+  };
+
   return (
     <div className="flex-1 min-w-0 bg-white border border-slate-200 rounded-xl flex flex-col min-h-0">
       <div className="p-3 border-b border-slate-100 space-y-2 bg-slate-50/60">
@@ -8371,11 +8391,35 @@ function DanhSachPanel({ selectedId, onSelect }) {
           ))}
         </div>
         </>}
+        {cheDoChonBia && (
+          <div className="flex items-center justify-between gap-2 bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-2">
+            <div className="flex items-center gap-2 flex-wrap min-w-0">
+              <span className="text-xs font-medium text-indigo-700 whitespace-nowrap">
+                Đã chọn {dsChonBiaArr.length} vụ{dsChonBiaArr.length > 0 ? ` — ${soTrangBia} trang A4` : ""}
+              </span>
+              <button onClick={() => onChonNhieuBia(sorted)}
+                      className="text-xs text-indigo-600 hover:underline whitespace-nowrap">
+                + Chọn tất cả {sorted.length} dòng đang hiện
+              </button>
+              {dsChonBiaArr.length > 0 && (
+                <button onClick={() => dsChonBiaArr.forEach(v => onToggleChonBia(v))}
+                        className="text-xs text-red-500 hover:underline whitespace-nowrap">
+                  Bỏ chọn hết
+                </button>
+              )}
+            </div>
+            <button onClick={inBiaDaChon} disabled={!dsChonBiaArr.length || dangChuanBiBia}
+                    className="px-3 py-1.5 text-xs rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-medium disabled:opacity-50 whitespace-nowrap shrink-0">
+              {dangChuanBiBia ? <span className="flex items-center gap-1.5"><Spinner />Đang tải...</span> : `🖨 In bìa (${dsChonBiaArr.length})`}
+            </button>
+          </div>
+        )}
       </div>
       <div className="flex-1 overflow-auto">
         <table className="w-full text-sm border-collapse">
           <thead className="bg-slate-100 text-slate-500 text-xs sticky top-0 z-10">
             <tr>
+              {cheDoChonBia && <th className="w-8 px-2 py-2 border-b border-slate-200"></th>}
               <ThSort nhan="Mã vụ" cot="maVu" sortCot={sortCot} sortChieu={sortChieu} onBam={bamSort} className="hidden md:table-cell" />
               <th className="text-left px-3 py-2 border-b border-slate-200 font-medium">Tên vụ / KSV</th>
               {!cotAn.has("biCan") && <th className="text-left px-3 py-2 border-b border-slate-200 font-medium">Bị can</th>}
@@ -8395,9 +8439,10 @@ function DanhSachPanel({ selectedId, onSelect }) {
           <tbody>
             {dangTai && Array(6).fill(0).map((_, i) => (
               <tr key={`sk${i}`} className="animate-pulse border-b border-slate-100">
+                {cheDoChonBia && <td className="px-2 py-3"><div className="h-3 w-3 bg-slate-100 rounded" /></td>}
                 <td className="hidden md:table-cell px-3 py-3"><div className="h-3 bg-slate-100 rounded w-24" /></td>
                 <td className="px-3 py-3"><div className="h-3 bg-slate-100 rounded" style={{width:`${55+i*7}%`}} /></td>
-                <td colSpan={soCotHien - 2} className="px-3 py-3">
+                <td colSpan={soCotHien - (cheDoChonBia ? 3 : 2)} className="px-3 py-3">
                   <div className="h-3 bg-slate-100 rounded w-16" />
                 </td>
               </tr>
@@ -8411,6 +8456,11 @@ function DanhSachPanel({ selectedId, onSelect }) {
                     selectedId === v.id ? "bg-indigo-50 border-l-indigo-500"
                       : i % 2 === 0 ? "bg-white border-l-transparent hover:bg-slate-50" : "bg-slate-50/70 border-l-transparent hover:bg-slate-100"
                   }`}>
+                {cheDoChonBia && (
+                  <td className="px-2 py-2 align-top" onClick={e => e.stopPropagation()}>
+                    <input type="checkbox" checked={chonBia.has(v.id)} onChange={() => onToggleChonBia(v)} />
+                  </td>
+                )}
                 <td className="hidden md:table-cell px-3 py-2 text-xs text-slate-500 align-top whitespace-nowrap">
                   {v.maNganhCap ? (v.maNoiSinh || v.id) : hienThiMa(v)}
                   {v.maNganhCap && <div className="text-indigo-700 font-medium">Ngành: {v.maNganhCap}</div>}
@@ -8926,190 +8976,6 @@ function InBiaHoSoHangLoatModal({ danhSachBia, onDong }) {
     </div>
   );
   return ReactDOM.createPortal(noiDung, document.getElementById("qr-print-root"));
-}
-
-// Chọn nhiều vụ để in bìa hồ sơ hàng loạt (bước 1, trước khi vào `InBiaHoSoHangLoatModal` ở trên).
-// Mở từ Dashboard (nút nhỏ cạnh tiêu đề, xem DashboardModule) — CỐ Ý không bày sẵn cả danh sách vụ
-// án ngay khi mở modal (dễ rối, danh sách có thể rất dài), chỉ hiện kết quả SAU KHI gõ từ khoá
-// hoặc chọn 1 KSV — cùng quy ước đã dùng ở "Tìm thủ công" (Giao nhận hồ sơ). Giữ lựa chọn trong 1
-// Map (id → vuAn đầy đủ, không chỉ Set id) để khối "Đã chọn" vẫn hiện đúng tên dù đổi bộ lọc làm
-// vụ đó rơi khỏi kết quả tìm hiện tại.
-function ChonVuInBiaHoSoModal({ onDong, onInBia }) {
-  const dsCanBo = useDanhSachCanBo();
-  const [dsVuDangGQ, dangTaiDangGQ] = useDanhSachDangGiaiQuyet();
-  const [dsVuDaGQ, setDsVuDaGQ] = useState(null);
-  const [dangTaiDaGQ, setDangTaiDaGQ] = useState(false);
-  const [phamVi, setPhamVi] = useState("dang"); // dang | da | tat_ca
-  const [tuKhoa, setTuKhoa] = useState("");
-  const [ksv, setKsv] = useState("tat_ca");
-  const [chon, setChon] = useState(new Map());
-  const [dangChuanBi, setDangChuanBi] = useState(false);
-
-  useEffect(() => {
-    if (phamVi === "dang" || dsVuDaGQ !== null || dangTaiDaGQ) return;
-    setDangTaiDaGQ(true);
-    dongBoColdCacheVuAnDaGiaiQuyet()
-      .then(ds => setDsVuDaGQ(ds))
-      .catch(err => { console.error(err); addToast("Lỗi khi tải vụ đã giải quyết: " + err.message, "error"); })
-      .finally(() => setDangTaiDaGQ(false));
-  }, [phamVi, dsVuDaGQ, dangTaiDaGQ]);
-
-  const dsKsv = useMemo(
-    () => [...new Set(dsCanBo.filter(c => c.vaiTro === "ksv").map(c => c.hoTen).filter(Boolean))].sort(),
-    [dsCanBo]
-  );
-
-  const nguon = useMemo(() => {
-    if (phamVi === "dang") return dsVuDangGQ;
-    if (phamVi === "da") return dsVuDaGQ;
-    if (!dsVuDangGQ || !dsVuDaGQ) return null;
-    return [...dsVuDangGQ, ...dsVuDaGQ];
-  }, [phamVi, dsVuDangGQ, dsVuDaGQ]);
-  const dangTaiNguon = phamVi === "dang" ? dangTaiDangGQ
-    : phamVi === "da" ? (dangTaiDaGQ || dsVuDaGQ === null)
-    : (dangTaiDangGQ || dangTaiDaGQ || dsVuDaGQ === null);
-
-  const GIOI_HAN_KET_QUA = 200;
-  const ketQua = useMemo(() => {
-    if (!nguon) return { list: [], tong: 0 };
-    const k = bd(tuKhoa.trim());
-    if (!k && ksv === "tat_ca") return { list: [], tong: 0 };
-    let rows = nguon;
-    if (ksv !== "tat_ca") rows = rows.filter(v => (v.ksvChinh || "").toLowerCase().includes(ksv.trim().toLowerCase()));
-    if (k) rows = rows.filter(v =>
-      bd(hienThiMa(v)).includes(k) || bd(v.tenVu).includes(k) || bd(v.dieuLuat).includes(k)
-      || bd(v.ksvChinh).includes(k) || khopSoQdKtva(v, k)
-    );
-    return { list: rows.slice(0, GIOI_HAN_KET_QUA), tong: rows.length };
-  }, [nguon, ksv, tuKhoa]);
-
-  const toggle = (v) => setChon(m => {
-    const m2 = new Map(m);
-    if (m2.has(v.id)) m2.delete(v.id); else m2.set(v.id, v);
-    return m2;
-  });
-  const chonTatCaKetQua = () => setChon(m => { const m2 = new Map(m); ketQua.list.forEach(v => m2.set(v.id, v)); return m2; });
-  const boChonTatCa = () => setChon(new Map());
-
-  const dsChonArr = useMemo(() => [...chon.values()], [chon]);
-  const soTrang = dsChonArr.length ? Math.ceil(dsChonArr.length / SO_BIA_MOI_TRANG_HANG_LOAT) : 0;
-
-  const inBiaDaChon = async () => {
-    if (!dsChonArr.length) return;
-    setDangChuanBi(true);
-    try {
-      const byVu = await batchLayBiCanList(dsChonArr.map(v => v.id));
-      const ds = dsChonArr.map(v => duLieuBiaTuVuAn(v, byVu[v.id] || []));
-      onInBia(ds);
-    } catch (err) {
-      console.error(err);
-      addToast("Lỗi khi tải dữ liệu bị can để in: " + err.message, "error");
-    } finally {
-      setDangChuanBi(false);
-    }
-  };
-
-  return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-      <div className="bg-white rounded-xl shadow-xl w-[720px] max-w-[96vw] max-h-[90vh] flex flex-col">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 shrink-0 gap-3">
-          <div className="min-w-0">
-            <div className="text-base font-semibold">🖨 In bìa hồ sơ hàng loạt</div>
-            <div className="text-xs text-slate-400 mt-0.5">
-              Chọn nhiều vụ — hệ thống tự dàn tối đa {SO_BIA_MOI_TRANG_HANG_LOAT} vụ/trang A4, đỡ tốn giấy decal hơn in từng vụ 1 tờ.
-            </div>
-          </div>
-          <button onClick={onDong} className="text-red-400 hover:text-red-600 text-sm font-medium shrink-0">Đóng ✕</button>
-        </div>
-
-        <div className="px-5 py-3 overflow-y-auto flex-1">
-          <div className="flex items-center gap-1 mb-2">
-            {[["dang", "Đang giải quyết"], ["da", "Đã giải quyết"], ["tat_ca", "Tất cả"]].map(([gt, nhan]) => (
-              <button key={gt} onClick={() => setPhamVi(gt)}
-                      className={"text-xs rounded-full px-2.5 py-1 border " + (phamVi === gt
-                        ? "bg-indigo-600 text-white border-indigo-600"
-                        : "bg-white text-slate-600 border-slate-300 hover:bg-slate-50")}>
-                {nhan}
-              </button>
-            ))}
-          </div>
-          <div className="flex gap-2 mb-2">
-            <input value={tuKhoa} onChange={e => setTuKhoa(e.target.value)}
-                   placeholder="Gõ tên vụ, tên KSV, tội danh/điều luật, hoặc số QĐ KTVA..."
-                   className="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
-            <div className="w-56 shrink-0"><LocKsvComboBox dsKsv={dsKsv} ksv={ksv} onDoi={setKsv} /></div>
-          </div>
-          <GoiYTimKtva />
-
-          {dangTaiNguon && <div className="text-xs text-slate-400 mt-2">Đang tải danh sách vụ án...</div>}
-          {!dangTaiNguon && (tuKhoa.trim() || ksv !== "tat_ca") && ketQua.list.length === 0 && (
-            <div className="text-xs text-slate-400 mt-2">Không tìm thấy vụ nào khớp.</div>
-          )}
-          {!dangTaiNguon && !tuKhoa.trim() && ksv === "tat_ca" && (
-            <div className="text-xs text-slate-400 mt-2">Gõ từ khoá hoặc chọn 1 KSV để bắt đầu tìm vụ cần in.</div>
-          )}
-          {ketQua.list.length > 0 && (
-            <>
-              <div className="flex items-center justify-between mt-2 mb-1 gap-2">
-                <div className="text-xs text-slate-500">
-                  Khớp {ketQua.tong} vụ{ketQua.tong > GIOI_HAN_KET_QUA ? ` — hiện ${GIOI_HAN_KET_QUA} vụ đầu, gõ thêm để thu hẹp` : ""}.
-                </div>
-                <button onClick={chonTatCaKetQua} className="text-xs text-indigo-600 hover:underline shrink-0 whitespace-nowrap">
-                  + Chọn cả {ketQua.list.length} vụ này
-                </button>
-              </div>
-              <div className="border border-slate-200 rounded-lg overflow-hidden bg-white max-h-64 overflow-y-auto divide-y divide-slate-100">
-                {ketQua.list.map(v => {
-                  const daChon = chon.has(v.id);
-                  return (
-                    <label key={v.id} className={"flex items-center gap-2 px-3 py-2 text-sm cursor-pointer hover:bg-indigo-50/50 " + (daChon ? "bg-indigo-50" : "bg-white")}>
-                      <input type="checkbox" checked={daChon} onChange={() => toggle(v)} className="shrink-0" />
-                      <div className="flex-1 min-w-0">
-                        <div className="font-medium text-slate-800 truncate">{v.tenVu || "(chưa đặt tên)"}</div>
-                        <div className="text-xs text-slate-400 truncate">{hienThiMa(v)} — KSV: {v.ksvChinh || "—"} — QĐ KTVA: {fmtQdKtvaGon(v)}</div>
-                      </div>
-                    </label>
-                  );
-                })}
-              </div>
-            </>
-          )}
-
-          {dsChonArr.length > 0 && (
-            <div className="mt-3 border-t border-slate-100 pt-3">
-              <div className="flex items-center justify-between mb-1">
-                <div className="text-xs font-medium text-slate-600">Đã chọn {dsChonArr.length} vụ</div>
-                <button onClick={boChonTatCa} className="text-xs text-red-500 hover:underline">Bỏ chọn tất cả</button>
-              </div>
-              <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
-                {dsChonArr.map(v => (
-                  <span key={v.id} className="inline-flex items-center gap-1 text-xs bg-slate-100 text-slate-700 rounded-full pl-2 pr-1 py-0.5">
-                    {v.tenVu || "(chưa đặt tên)"}
-                    <button onClick={() => toggle(v)} className="text-slate-400 hover:text-red-600 px-0.5">✕</button>
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-
-        <div className="flex items-center justify-between px-5 py-3 border-t border-slate-200 shrink-0 bg-slate-50 rounded-b-xl gap-3">
-          <div className="text-xs text-slate-500">
-            {dsChonArr.length > 0
-              ? `${dsChonArr.length} vụ — ${soTrang} trang A4 (tối đa ${SO_BIA_MOI_TRANG_HANG_LOAT} vụ/trang)`
-              : "Chưa chọn vụ nào"}
-          </div>
-          <div className="flex gap-2 shrink-0">
-            <button onClick={onDong} className="px-4 py-2 text-sm rounded-lg text-slate-500 hover:bg-slate-100">Huỷ</button>
-            <button onClick={inBiaDaChon} disabled={!dsChonArr.length || dangChuanBi}
-                    className="px-4 py-2 text-sm rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-medium disabled:opacity-50 whitespace-nowrap">
-              {dangChuanBi ? <span className="flex items-center gap-1.5"><Spinner />Đang tải...</span> : `🖨 In bìa (${dsChonArr.length})`}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
 }
 
 const SO_BI_CAN_MAC_DINH = 10;
@@ -10242,11 +10108,30 @@ function DanhSachVuAnModule({ currentUser }) {
   const [dangXuat, setDangXuat] = useState(false);
   const [loiXuat, setLoiXuat] = useState("");
   const [hienXuatTheoKy, setHienXuatTheoKy] = useState(false);
-  // In bìa hồ sơ hàng loạt (2026-12-05, xem ChonVuInBiaHoSoModal/InBiaHoSoHangLoatModal) — đặt ở
-  // ĐÚNG tab "Danh sách vụ án" (theo yêu cầu Dũng, bản đầu lỡ đặt ở Dashboard) — 2 bước: chọn vụ
-  // (moChonBiaHangLoat) → chuẩn bị xong dữ liệu thì chuyển sang xem trước/in (dsBiaHangLoat).
-  const [moChonBiaHangLoat, setMoChonBiaHangLoat] = useState(false);
+  // In bìa hồ sơ hàng loạt (2026-12-05, xem InBiaHoSoHangLoatModal) — đặt ở ĐÚNG tab "Danh sách vụ
+  // án" (theo yêu cầu Dũng, bản đầu lỡ đặt ở Dashboard). SỬA LẠI LẦN 2 (cùng ngày, theo phản hồi
+  // trực tiếp "có thể tick nhanh ở phần này luôn chứ vào trong kia phải chọn từng vụ thì đến bao
+  // h") — bỏ hẳn modal tìm/chọn riêng (`ChonVuInBiaHoSoModal`, ĐÃ XOÁ) vì nó buộc gõ lại tìm kiếm
+  // TỪ ĐẦU trong khi bảng "Danh sách vụ án" NGAY TRƯỚC MẮT đã có sẵn đủ bộ lọc/tìm kiếm mạnh hơn
+  // (không giới hạn 200 kết quả như modal cũ) — giờ tick CHECKBOX THẲNG trên từng dòng của CHÍNH
+  // bảng đang xem (xem `cheDoChonBia`/`chonBia` truyền xuống `DanhSachPanel`). State Map (id → vuAn
+  // đầy đủ) đặt Ở ĐÂY (không phải trong `DanhSachPanel`) để lựa chọn KHÔNG bị mất khi đổi tab
+  // "Đang giải quyết"/"Tất cả" hay đổi bộ lọc bên trong `DanhSachPanel` (component đó có thể
+  // re-render/đổi `sorted` liên tục, nhưng Map các vụ ĐÃ TICK vẫn giữ nguyên vì sống ở cha).
+  const [cheDoChonBia, setCheDoChonBia] = useState(false);
+  const [chonBia, setChonBia] = useState(new Map());
   const [dsBiaHangLoat, setDsBiaHangLoat] = useState(null);
+  const toggleChonBia = (v) => setChonBia(m => {
+    const m2 = new Map(m);
+    if (m2.has(v.id)) m2.delete(v.id); else m2.set(v.id, v);
+    return m2;
+  });
+  const chonNhieuBia = (list) => setChonBia(m => {
+    const m2 = new Map(m);
+    list.forEach(v => m2.set(v.id, v));
+    return m2;
+  });
+  const thoatCheDoChonBia = () => { setCheDoChonBia(false); setChonBia(new Map()); };
 
   useEffect(() => {
     try {
@@ -10271,10 +10156,10 @@ function DanhSachVuAnModule({ currentUser }) {
                   className="bg-white border border-slate-300 hover:bg-slate-50 text-slate-500 rounded-lg px-3 py-2 text-xs disabled:opacity-50">
             {dangXuat ? "Đang xuất..." : "Xuất toàn bộ (bản cũ)"}
           </button>
-          <button onClick={() => setMoChonBiaHangLoat(true)}
-                  title="Chọn nhiều vụ rồi tự dàn trang in, tối đa 4 vụ/trang A4 — đỡ tốn giấy decal hơn in từng vụ."
-                  className="bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg px-3 py-2 text-xs font-medium">
-            🖨 In bìa hồ sơ hàng loạt
+          <button onClick={() => (cheDoChonBia ? thoatCheDoChonBia() : setCheDoChonBia(true))}
+                  title={cheDoChonBia ? "Thoát chế độ chọn, bỏ hết các vụ đã tick" : "Tick chọn nhiều vụ ngay trong bảng dưới rồi tự dàn trang in, tối đa 4 vụ/trang A4 — đỡ tốn giấy decal hơn in từng vụ."}
+                  className={`rounded-lg px-3 py-2 text-xs font-medium ${cheDoChonBia ? "bg-red-50 border border-red-300 text-red-700 hover:bg-red-100" : "bg-white border border-slate-300 hover:bg-slate-50 text-slate-700"}`}>
+            {cheDoChonBia ? "✕ Huỷ chọn bìa hồ sơ" : "🖨 In bìa hồ sơ hàng loạt"}
           </button>
           <button onClick={() => setShowForm(true)}
                   className="bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg px-4 py-2 text-sm font-medium">
@@ -10285,7 +10170,10 @@ function DanhSachVuAnModule({ currentUser }) {
       <ThongKeKyHienTai />
       {hienXuatTheoKy && <XuatExcelTheoKyModal onDong={() => setHienXuatTheoKy(false)} />}
       <div className="flex-1 flex gap-4 min-h-[280px]">
-        <DanhSachPanel selectedId={selectedId} onSelect={setSelectedId} />
+        <DanhSachPanel selectedId={selectedId} onSelect={setSelectedId}
+                       cheDoChonBia={cheDoChonBia} chonBia={chonBia}
+                       onToggleChonBia={toggleChonBia} onChonNhieuBia={chonNhieuBia}
+                       onBiaSanSang={setDsBiaHangLoat} />
         <ChiTietPanel vuAnId={selectedId} onDoiSelected={setSelectedId} onDong={() => setSelectedId(null)} />
       </div>
       {showForm && (
@@ -10295,14 +10183,8 @@ function DanhSachVuAnModule({ currentUser }) {
           onDaLuu={(id) => { setShowForm(false); setSelectedId(id); }}
         />
       )}
-      {moChonBiaHangLoat && (
-        <ChonVuInBiaHoSoModal
-          onDong={() => setMoChonBiaHangLoat(false)}
-          onInBia={(ds) => { setDsBiaHangLoat(ds); setMoChonBiaHangLoat(false); }}
-        />
-      )}
       {dsBiaHangLoat && (
-        <InBiaHoSoHangLoatModal danhSachBia={dsBiaHangLoat} onDong={() => setDsBiaHangLoat(null)} />
+        <InBiaHoSoHangLoatModal danhSachBia={dsBiaHangLoat} onDong={() => { setDsBiaHangLoat(null); thoatCheDoChonBia(); }} />
       )}
     </div>
   );

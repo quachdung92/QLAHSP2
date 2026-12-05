@@ -2,6 +2,57 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## In bìa hồ sơ hàng loạt — sửa lại lần 2: tick checkbox THẲNG trong bảng "Danh sách vụ án", bỏ hẳn modal tìm/chọn riêng (2026-12-05, `qlahs-sup.html`, nhánh `main`, CHƯA commit/push/deploy — chỉ compile-check qua Babel + smoke test tải trang sạch, CHƯA kiểm chứng qua UI thật)
+
+Ngay sau khi chuyển nút sang tab "Danh sách vụ án" (mục ngay dưới đây) — Dũng phản hồi tiếp, kèm
+ảnh chụp màn hình thật của bảng danh sách: "ý tôi là có thể tick nhanh ở phần này luôn chứ vào
+trong kia phải chọn từng vụ thì đến bao h" — tức bước 1 cũ (`ChonVuInBiaHoSoModal`, modal riêng bắt
+gõ lại từ khoá/chọn KSV rồi tick từng dòng kết quả, giới hạn 200 kết quả) quá chậm khi cần chọn
+nhiều vụ — bảng "Danh sách vụ án" NGAY TRƯỚC MẮT đã có sẵn đủ bộ lọc mạnh hơn hẳn (tìm tự do, lọc
+Giai đoạn/KSV/Nguồn/Hồ sơ, 2 tab Đang giải quyết/Tất cả, không giới hạn 200 dòng) — tội gì phải
+dựng lại y hệt bộ lọc đó trong 1 modal riêng.
+
+**Đã bỏ hẳn `ChonVuInBiaHoSoModal` (xoá toàn bộ, không còn ai gọi)** — thay bằng tick checkbox
+THẲNG trên từng dòng của CHÍNH `DanhSachPanel`. Thiết kế:
+- Nút header (`DanhSachVuAnModule`) đổi vai trò: bấm "🖨 In bìa hồ sơ hàng loạt" BẬT "chế độ chọn"
+  (`cheDoChonBia`, đổi nhãn thành "✕ Huỷ chọn bìa hồ sơ" màu đỏ) thay vì mở modal.
+- **State lựa chọn (`chonBia`, `Map` id → vuAn đầy đủ — giữ nguyên nguyên tắc Map của modal cũ, để
+  chip/đếm vẫn đúng tên dù vụ đó rơi khỏi bộ lọc hiện tại) đặt Ở `DanhSachVuAnModule` (cha), KHÔNG
+  đặt trong `DanhSachPanel`** — lý do bắt buộc: `DanhSachPanel` có thể đổi `sorted`/tab/bộ lọc liên
+  tục, nếu Map sống trong đó sẽ mất lựa chọn khi đổi tab "Đang giải quyết"/"Tất cả". Đặt ở cha giữ
+  nguyên lựa chọn XUYÊN SUỐT mọi lần đổi bộ lọc/tab/tìm kiếm bên trong `DanhSachPanel`.
+- `DanhSachPanel` nhận thêm prop `cheDoChonBia`/`chonBia`/`onToggleChonBia`/`onChonNhieuBia`/
+  `onBiaSanSang` — khi `cheDoChonBia` bật: thêm 1 cột checkbox đầu bảng (click `stopPropagation`
+  để không kích hoạt chọn xem chi tiết vụ ở panel phải), VÀ 1 thanh ngay trên bảng (trong khung lọc)
+  hiện "Đã chọn N vụ — M trang A4" + **"+ Chọn tất cả N dòng đang hiện"** (áp dụng đúng `sorted` —
+  tức CHỈ các dòng ĐANG HIỂN THỊ/đã tải theo đúng bộ lọc hiện tại, không phải toàn bộ hệ thống —
+  đủ dùng cho ca phổ biến nhất "lọc theo 1 KSV/1 giai đoạn rồi chọn hết") + "Bỏ chọn hết" + nút
+  **"🖨 In bìa (N)"** — bấm vào tự `batchLayBiCanList`+`duLieuBiaTuVuAn` (y hệt logic cũ của modal,
+  chỉ chuyển vị trí) rồi gọi `onBiaSanSang(ds)` lên cha để mở `InBiaHoSoHangLoatModal` (bước xem
+  trước/in — KHÔNG đổi gì, vẫn tách trang 4 vụ/trang như cũ).
+- Đóng modal in (`InBiaHoSoHangLoatModal`) tự thoát luôn chế độ chọn + xoá sạch `chonBia` (coi như
+  đã dùng xong lựa chọn đó).
+
+**Lưu ý giới hạn CÓ SẴN TỪ TRƯỚC, không phải lỗi mới**: ở tab "Tất cả" khi danh sách đã vượt 500
+dòng VÀ chưa gõ tìm kiếm/lọc gì (`vuotGioiHan`, xem "Tối ưu Firestore Đợt 3" ở dưới), "+ Chọn tất
+cả N dòng đang hiện" chỉ chọn được các dòng ĐÃ TẢI (bấm "Tải thêm 500" hoặc gõ tìm kiếm/lọc để tải
+đủ toàn bộ trước khi dùng nút này cho chắc) — đúng y hệt giới hạn dòng chữ "N/M vụ án" ở chân bảng
+đã cảnh báo từ trước, không phải hạn chế riêng của tính năng này.
+
+**Đã kiểm chứng**: biên dịch qua `@babel/core`+`@babel/preset-react` — sạch, không lỗi cú pháp sau
+khi xoá 184 dòng `ChonVuInBiaHoSoModal` (xác nhận grep không còn tham chiếu nào tới tên hàm đó
+ngoài comment đã sửa lại). Mở thử qua server tĩnh cục bộ (không đăng nhập) — màn đăng nhập tải
+sạch, 0 lỗi console thật (chỉ cảnh báo Babel kích thước file vô hại đã biết). **CHƯA kiểm chứng qua
+UI thật với dữ liệu Supabase thật** (không có tài khoản đăng nhập trong phiên này) — Dũng nên tự
+thử trên `qlahs-sup.web.app` trước khi deploy production: (1) mở "Danh sách vụ án", bấm "🖨 In bìa
+hồ sơ hàng loạt" — xác nhận hiện cột checkbox đầu bảng + thanh "Đã chọn 0 vụ..."; (2) lọc theo 1
+KSV, bấm "+ Chọn tất cả N dòng đang hiện", xác nhận đếm đúng; (3) đổi sang tab "Tất cả" rồi quay
+lại "Đang giải quyết" — xác nhận lựa chọn ở bước (2) VẪN CÒN (không bị mất khi đổi tab); (4) tick
+thêm/bỏ tick vài dòng lẻ, bấm "🖨 In bìa (N)" — xác nhận modal xem trước dàn đúng 4 vụ/trang; (5)
+đóng modal in, xác nhận quay lại bảng hết hẳn chế độ chọn (nút header về lại "🖨 In bìa hồ sơ hàng
+loạt", không còn cột checkbox); (6) xác nhận bảng khi KHÔNG bật chế độ chọn vẫn y hệt trước (không
+thừa cột/thanh nào).
+
 ## Công cụ `kiem_tra_an_toan.bat` — 1-click kiểm tra GitHub trước khi deploy/mở Claude Code + SỬA BUG `deploy.bat` đẩy nhầm bản Firestore cũ lên production (2026-12-05, nhánh `main`, commit `c521e30`, ĐÃ push — không ảnh hưởng `qlahs-sup.html`/dữ liệu Supabase, chỉ là công cụ hạ tầng, đã tự kiểm chứng bằng git repo giả lập)
 
 Theo yêu cầu Dũng ngay sau khi deploy tính năng "In bìa hồ sơ hàng loạt" ở trên: "tạo cho tôi 1 công
