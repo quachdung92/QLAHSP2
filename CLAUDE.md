@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## In bìa hồ sơ HÀNG LOẠT — chọn nhiều vụ, tự dàn trang (tối đa 4 vụ/trang A4), mở từ Dashboard (2026-12-05, `qlahs-sup.html`, nhánh `main`, CHƯA commit/push/deploy — chỉ compile-check qua Babel, CHƯA kiểm chứng qua UI thật)
+## In bìa hồ sơ HÀNG LOẠT — chọn nhiều vụ, tự dàn trang (tối đa 4 vụ/trang A4), mở từ Dashboard (2026-12-05, `qlahs-sup.html`, nhánh `main`, commit `cd9dbe6`, ĐÃ push + DEPLOY `qlahs-sup.web.app` VÀ `qlahsp2.web.app` (production) — chỉ compile-check qua Babel + smoke test (cả 2 URL tải sạch, `curl` ra 200), CHƯA kiểm chứng qua UI thật với dữ liệu Supabase thật)
 
 Theo yêu cầu Dũng: "In bìa hồ sơ" đã có (xem mục "In bìa hồ sơ..." ở dưới) chỉ in được **1 vụ/lần**
 — mỗi lần bấm luôn ra đúng 3 bản CỦA CÙNG 1 vụ (`SO_BAN_BIA_HO_SO`), không có cách nào gộp NHIỀU VỤ
@@ -45,18 +45,21 @@ phải tự co cỡ chữ Tên vụ RIÊNG (không thể dùng 1 ref chung). `Bi
 100%, chỉ đổi từ hàm con sang component riêng, không thay đổi hành vi hiển thị.
 
 **Đã kiểm chứng**: biên dịch qua `@babel/core`+`@babel/preset-react` (cài tạm trong scratchpad) —
-sạch, không lỗi cú pháp. **CHƯA kiểm chứng qua UI thật với dữ liệu Supabase thật** (không có tài
-khoản đăng nhập trong phiên này) — Dũng nên tự thử trên `qlahs-sup.web.app` trước khi deploy
-production: (1) mở Dashboard, bấm "🖨 In bìa hồ sơ hàng loạt", gõ tìm hoặc chọn 1 KSV, tích vài vụ
-(xen cả vụ có/không có `maNganhCap`, có/không có bị can); (2) bấm "+ Chọn cả N vụ này" xác nhận
-chọn đúng hết kết quả đang lọc; (3) bấm "🖨 In bìa (N)", xác nhận modal xem trước dàn ĐÚNG 4 vụ/
-trang, trang cuối (ít hơn 4 vụ) vẫn hiện đủ, mỗi nhãn đúng thông tin/QR đúng vụ (không lẫn giữa các
-vụ); (4) bấm "In" (hoặc Ctrl+P xem Print Preview) xác nhận mỗi trang A4 đúng tách rời, không bị
-nhãn tràn sang trang khác giữa chừng; (5) xác nhận tính năng cũ "🖨 In bìa hồ sơ" (1 vụ, 3 bản) ở
-`ThemVuAnForm`/`SuaVuAnForm` vẫn hoạt động y hệt trước (không bị ảnh hưởng bởi việc tách
-`BiaHoSoNhan`). Chưa commit/push/deploy — đang để nguyên trên `main` theo đúng nhánh người dùng
-đang làm việc, chờ Dũng xác nhận qua UI thật trước khi đẩy lên `qlahs-sup.web.app`/
-`qlahsp2.web.app`.
+sạch, không lỗi cú pháp (kể cả sau khi gộp 4 commit song song khác về "Án tồn ZIP"/"Án tồn theo
+KSV" không đụng vùng code này). Trước khi gộp đã đối chiếu `git diff` xác nhận 4 commit đó chỉ sửa
+`PhanCongHoSoModule` (xa hẳn vùng `DashboardModule`/`BiaHoSoNhan` mới thêm) — pull về bằng
+`git stash` rồi `pull --ff-only` rồi `stash pop`, không có xung đột. Đã `curl` cả 2 URL sau deploy
+ra `200`. **CHƯA kiểm chứng qua UI thật với dữ liệu Supabase thật** (không có tài khoản đăng nhập
+trong phiên này) — Dũng nên tự thử trên `qlahsp2.web.app` (đã lên production): (1) mở Dashboard,
+bấm "🖨 In bìa hồ sơ hàng loạt", gõ tìm hoặc chọn 1 KSV, tích vài vụ (xen cả vụ có/không có
+`maNganhCap`, có/không có bị can); (2) bấm "+ Chọn cả N vụ này" xác nhận chọn đúng hết kết quả đang
+lọc; (3) bấm "🖨 In bìa (N)", xác nhận modal xem trước dàn ĐÚNG 4 vụ/trang, trang cuối (ít hơn 4
+vụ) vẫn hiện đủ, mỗi nhãn đúng thông tin/QR đúng vụ (không lẫn giữa các vụ); (4) bấm "In" (hoặc
+Ctrl+P xem Print Preview) xác nhận mỗi trang A4 đúng tách rời, không bị nhãn tràn sang trang khác
+giữa chừng; (5) xác nhận tính năng cũ "🖨 In bìa hồ sơ" (1 vụ, 3 bản) ở `ThemVuAnForm`/
+`SuaVuAnForm` vẫn hoạt động y hệt trước (không bị ảnh hưởng bởi việc tách `BiaHoSoNhan`). Đã
+commit (`cd9dbe6`) + push + deploy CẢ `qlahs-sup.web.app` LẪN `qlahsp2.web.app` (production) theo
+yêu cầu trực tiếp của Dũng — vẫn nên tự kiểm chứng qua UI thật trước khi tin tưởng tuyệt đối.
 
 ## Thêm tab "Án điểm / Rút KN" ngay trong "Án đã giải quyết" (2026-12-02, `qlahs-sup.html`, nhánh `main`, commit `da75c40`, ĐÃ push + DEPLOY `qlahs-sup.web.app` VÀ `qlahsp2.web.app` (production) — chỉ compile-check qua Babel + smoke test (trang tải sạch, qlahs-sup.web.app xác nhận 0 lỗi console thật), CHƯA đăng nhập kiểm chứng qua UI thật)
 
