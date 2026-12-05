@@ -10242,6 +10242,11 @@ function DanhSachVuAnModule({ currentUser }) {
   const [dangXuat, setDangXuat] = useState(false);
   const [loiXuat, setLoiXuat] = useState("");
   const [hienXuatTheoKy, setHienXuatTheoKy] = useState(false);
+  // In bìa hồ sơ hàng loạt (2026-12-05, xem ChonVuInBiaHoSoModal/InBiaHoSoHangLoatModal) — đặt ở
+  // ĐÚNG tab "Danh sách vụ án" (theo yêu cầu Dũng, bản đầu lỡ đặt ở Dashboard) — 2 bước: chọn vụ
+  // (moChonBiaHangLoat) → chuẩn bị xong dữ liệu thì chuyển sang xem trước/in (dsBiaHangLoat).
+  const [moChonBiaHangLoat, setMoChonBiaHangLoat] = useState(false);
+  const [dsBiaHangLoat, setDsBiaHangLoat] = useState(null);
 
   useEffect(() => {
     try {
@@ -10266,6 +10271,11 @@ function DanhSachVuAnModule({ currentUser }) {
                   className="bg-white border border-slate-300 hover:bg-slate-50 text-slate-500 rounded-lg px-3 py-2 text-xs disabled:opacity-50">
             {dangXuat ? "Đang xuất..." : "Xuất toàn bộ (bản cũ)"}
           </button>
+          <button onClick={() => setMoChonBiaHangLoat(true)}
+                  title="Chọn nhiều vụ rồi tự dàn trang in, tối đa 4 vụ/trang A4 — đỡ tốn giấy decal hơn in từng vụ."
+                  className="bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg px-3 py-2 text-xs font-medium">
+            🖨 In bìa hồ sơ hàng loạt
+          </button>
           <button onClick={() => setShowForm(true)}
                   className="bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg px-4 py-2 text-sm font-medium">
             + Thêm vụ án
@@ -10284,6 +10294,15 @@ function DanhSachVuAnModule({ currentUser }) {
           onDong={() => setShowForm(false)}
           onDaLuu={(id) => { setShowForm(false); setSelectedId(id); }}
         />
+      )}
+      {moChonBiaHangLoat && (
+        <ChonVuInBiaHoSoModal
+          onDong={() => setMoChonBiaHangLoat(false)}
+          onInBia={(ds) => { setDsBiaHangLoat(ds); setMoChonBiaHangLoat(false); }}
+        />
+      )}
+      {dsBiaHangLoat && (
+        <InBiaHoSoHangLoatModal danhSachBia={dsBiaHangLoat} onDong={() => setDsBiaHangLoat(null)} />
       )}
     </div>
   );
@@ -22686,10 +22705,6 @@ function DashboardModule() {
   // định, cần xử lý ngay" (2026-08-09, theo yêu cầu Dũng). Chỉ nêu rõ câu hỏi + cho xử lý NGAY tại
   // đây (mở thẳng đúng modal hành động, tái dùng nguyên vẹn — không tạo luồng ghi dữ liệu mới).
   const [dangXuLy, setDangXuLy] = useState(null); // { vuAn, modal: "gia_han"|"chuyen_giai_doan"|"hoan_thanh" }
-  // In bìa hồ sơ hàng loạt (2026-12-05, xem ChonVuInBiaHoSoModal/InBiaHoSoHangLoatModal) — 2 bước:
-  // chọn vụ (moChonBiaHangLoat) → chuẩn bị xong dữ liệu thì chuyển sang xem trước/in (dsBiaHangLoat).
-  const [moChonBiaHangLoat, setMoChonBiaHangLoat] = useState(false);
-  const [dsBiaHangLoat, setDsBiaHangLoat] = useState(null);
   // Riêng chiều "asc" (biểu đồ cần cũ→mới theo trục thời gian) — cacheKey khác "kybaocao:desc" ở
   // các module khác vì server phải trả đúng thứ tự này, không tự sort lại phía client.
   const kyList = useCollectionCache(
@@ -22771,16 +22786,7 @@ function DashboardModule() {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="text-lg font-semibold">Dashboard</h2>
-        {/* Nút nhỏ cạnh tiêu đề, không thêm khối lớn vào trang chính — mở modal riêng để chọn vụ
-            (xem ChonVuInBiaHoSoModal), tránh làm Dashboard rối thêm (2026-12-05, theo yêu cầu Dũng:
-            in bìa hồ sơ trên giấy decal A4, 1 vụ/tờ tốn kém — cần in nhiều vụ chung 1 trang). */}
-        <button onClick={() => setMoChonBiaHangLoat(true)}
-                className="text-xs px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-medium shrink-0">
-          🖨 In bìa hồ sơ hàng loạt
-        </button>
-      </div>
+      <h2 className="text-lg font-semibold mb-4">Dashboard</h2>
       <div className="grid grid-cols-3 gap-4 mb-6">
         {THU_TU_GIAI_DOAN.map(gd => (
           <div key={gd} className="bg-white border border-slate-200 rounded-xl p-4">
@@ -22862,16 +22868,6 @@ function DashboardModule() {
       )}
       {dangXuLy?.modal === "hoan_thanh" && (
         <HoanThanhVuAnModal vuAnId={dangXuLy.vuAn.id} onDong={() => setDangXuLy(null)} onXong={() => setDangXuLy(null)} />
-      )}
-
-      {moChonBiaHangLoat && (
-        <ChonVuInBiaHoSoModal
-          onDong={() => setMoChonBiaHangLoat(false)}
-          onInBia={(ds) => { setDsBiaHangLoat(ds); setMoChonBiaHangLoat(false); }}
-        />
-      )}
-      {dsBiaHangLoat && (
-        <InBiaHoSoHangLoatModal danhSachBia={dsBiaHangLoat} onDong={() => setDsBiaHangLoat(null)} />
       )}
     </div>
   );
