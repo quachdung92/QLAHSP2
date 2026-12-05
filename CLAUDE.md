@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## In bìa hồ sơ hàng loạt — sửa lại lần 2: tick checkbox THẲNG trong bảng "Danh sách vụ án", bỏ hẳn modal tìm/chọn riêng (2026-12-05, `qlahs-sup.html`, nhánh `main`, CHƯA commit/push/deploy — chỉ compile-check qua Babel + smoke test tải trang sạch, CHƯA kiểm chứng qua UI thật)
+## In bìa hồ sơ hàng loạt — sửa lại lần 2: tick checkbox THẲNG trong bảng "Danh sách vụ án", bỏ hẳn modal tìm/chọn riêng (2026-12-05, `qlahs-sup.html`, nhánh `main`, commit `44afca2`, ĐÃ push + DEPLOY `qlahs-sup.web.app` VÀ `qlahsp2.web.app` (production) — chỉ compile-check qua Babel + smoke test (cả 2 URL tải sạch, `curl` ra 200), CHƯA kiểm chứng qua UI thật)
 
 Ngay sau khi chuyển nút sang tab "Danh sách vụ án" (mục ngay dưới đây) — Dũng phản hồi tiếp, kèm
 ảnh chụp màn hình thật của bảng danh sách: "ý tôi là có thể tick nhanh ở phần này luôn chứ vào
@@ -42,16 +42,17 @@ cả N dòng đang hiện" chỉ chọn được các dòng ĐÃ TẢI (bấm "T
 **Đã kiểm chứng**: biên dịch qua `@babel/core`+`@babel/preset-react` — sạch, không lỗi cú pháp sau
 khi xoá 184 dòng `ChonVuInBiaHoSoModal` (xác nhận grep không còn tham chiếu nào tới tên hàm đó
 ngoài comment đã sửa lại). Mở thử qua server tĩnh cục bộ (không đăng nhập) — màn đăng nhập tải
-sạch, 0 lỗi console thật (chỉ cảnh báo Babel kích thước file vô hại đã biết). **CHƯA kiểm chứng qua
-UI thật với dữ liệu Supabase thật** (không có tài khoản đăng nhập trong phiên này) — Dũng nên tự
-thử trên `qlahs-sup.web.app` trước khi deploy production: (1) mở "Danh sách vụ án", bấm "🖨 In bìa
-hồ sơ hàng loạt" — xác nhận hiện cột checkbox đầu bảng + thanh "Đã chọn 0 vụ..."; (2) lọc theo 1
-KSV, bấm "+ Chọn tất cả N dòng đang hiện", xác nhận đếm đúng; (3) đổi sang tab "Tất cả" rồi quay
-lại "Đang giải quyết" — xác nhận lựa chọn ở bước (2) VẪN CÒN (không bị mất khi đổi tab); (4) tick
-thêm/bỏ tick vài dòng lẻ, bấm "🖨 In bìa (N)" — xác nhận modal xem trước dàn đúng 4 vụ/trang; (5)
-đóng modal in, xác nhận quay lại bảng hết hẳn chế độ chọn (nút header về lại "🖨 In bìa hồ sơ hàng
-loạt", không còn cột checkbox); (6) xác nhận bảng khi KHÔNG bật chế độ chọn vẫn y hệt trước (không
-thừa cột/thanh nào).
+sạch, 0 lỗi console thật (chỉ cảnh báo Babel kích thước file vô hại đã biết). Đã commit (`44afca2`)
++ push + deploy CẢ `qlahs-sup.web.app` LẪN `qlahsp2.web.app` (production), `curl` cả 2 URL sau
+deploy ra `200`. **CHƯA kiểm chứng qua UI thật với dữ liệu Supabase thật** (không có tài khoản đăng
+nhập trong phiên này) — Dũng nên tự thử trên `qlahsp2.web.app`: (1) mở "Danh sách vụ án", bấm "🖨
+In bìa hồ sơ hàng loạt" — xác nhận hiện cột checkbox đầu bảng + thanh "Đã chọn 0 vụ..."; (2) lọc
+theo 1 KSV, bấm "+ Chọn tất cả N dòng đang hiện", xác nhận đếm đúng; (3) đổi sang tab "Tất cả" rồi
+quay lại "Đang giải quyết" — xác nhận lựa chọn ở bước (2) VẪN CÒN (không bị mất khi đổi tab); (4)
+tick thêm/bỏ tick vài dòng lẻ, bấm "🖨 In bìa (N)" — xác nhận modal xem trước dàn đúng 4 vụ/trang;
+(5) đóng modal in, xác nhận quay lại bảng hết hẳn chế độ chọn (nút header về lại "🖨 In bìa hồ sơ
+hàng loạt", không còn cột checkbox); (6) xác nhận bảng khi KHÔNG bật chế độ chọn vẫn y hệt trước
+(không thừa cột/thanh nào).
 
 ## Công cụ `kiem_tra_an_toan.bat` — 1-click kiểm tra GitHub trước khi deploy/mở Claude Code + SỬA BUG `deploy.bat` đẩy nhầm bản Firestore cũ lên production (2026-12-05, nhánh `main`, commit `c521e30`, ĐÃ push — không ảnh hưởng `qlahs-sup.html`/dữ liệu Supabase, chỉ là công cụ hạ tầng, đã tự kiểm chứng bằng git repo giả lập)
 
