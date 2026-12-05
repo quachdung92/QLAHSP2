@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Bug đã sửa: in bìa hồ sơ hàng loạt (và 3 màn in khác) bị gộp còn "1 sheet of paper", cắt mất phần sau (2026-12-05, `qlahs-sup.html`, nhánh `main`, CHƯA commit/push/deploy — chỉ compile-check qua Babel, CHƯA in thử giấy thật)
+## Bug đã sửa: in bìa hồ sơ hàng loạt (và 3 màn in khác) bị gộp còn "1 sheet of paper", cắt mất phần sau (2026-12-05, `qlahs-sup.html`, nhánh `main`, commit `c063337`, ĐÃ push + DEPLOY `qlahs-sup.web.app` VÀ `qlahsp2.web.app` (production) — chỉ compile-check qua Babel + smoke test (cả 2 URL tải sạch, `curl` ra 200), CHƯA in thử giấy thật)
 
 Dũng gửi ảnh chụp hộp thoại in thật của Chrome: chọn 8 vụ để in bìa hàng loạt, hộp thoại in báo
 **"1 sheet of paper"** — đúng khớp triệu chứng CŨ đã từng gặp và sửa cho "Biên bản giao nhận hồ sơ"
@@ -31,13 +31,15 @@ hưởng khi đổi `fixed`→`static` lúc in).
 
 **Đã kiểm chứng**: biên dịch qua `@babel/core`+`@babel/preset-react` — sạch. Đối chiếu đúng 4 vị trí
 bằng `grep` (xác nhận chỉ đúng 4 chỗ khớp class cũ, áp dụng `replace_all` 1 lần, không sót/không
-thừa). **CHƯA in thử lại bằng Chrome thật** (không có tài khoản đăng nhập/dữ liệu Supabase thật
-trong phiên này để tái hiện đúng màn hình Dũng gặp) — đây là áp dụng LẠI nguyên văn 1 fix ĐÃ được
-kiểm chứng qua in thật trước đó cho 2 màn khác cùng lớp bug, nhưng Dũng vẫn nên tự in thử lại đúng
-8 vụ như lần trước trên `qlahs-sup.web.app`, xác nhận hộp thoại in báo đúng "2 sheets of paper"
-(8 vụ ÷ 4 vụ/trang) thay vì "1 sheet", trước khi tin tưởng tuyệt đối — đặc biệt cũng thử lại "In mã
-QR"/"In bìa hồ sơ" (1 vụ, 3 bản)/"Nộp lưu kho → In tag" xem có bị ảnh hưởng gì không (không nên có,
-nhưng đây là 2 màn chưa từng gặp report lỗi cụ thể nên chưa có gì để so sánh trước/sau).
+thừa). Đã commit (`c063337`) + push + deploy CẢ `qlahs-sup.web.app` LẪN `qlahsp2.web.app`
+(production), `curl` cả 2 URL ra `200`. **CHƯA in thử lại bằng Chrome thật** (không có tài khoản
+đăng nhập/dữ liệu Supabase thật trong phiên này để tái hiện đúng màn hình Dũng gặp) — đây là áp
+dụng LẠI nguyên văn 1 fix ĐÃ được kiểm chứng qua in thật trước đó cho 2 màn khác cùng lớp bug,
+nhưng Dũng vẫn nên tự in thử lại đúng 8 vụ như lần trước trên `qlahsp2.web.app`, xác nhận hộp thoại
+in báo đúng "2 sheets of paper" (8 vụ ÷ 4 vụ/trang) thay vì "1 sheet", trước khi tin tưởng tuyệt
+đối — đặc biệt cũng thử lại "In mã QR"/"In bìa hồ sơ" (1 vụ, 3 bản)/"Nộp lưu kho → In tag" xem có
+bị ảnh hưởng gì không (không nên có, nhưng đây là 2 màn chưa từng gặp report lỗi cụ thể nên chưa có
+gì để so sánh trước/sau).
 
 ## In bìa hồ sơ hàng loạt — sửa lại lần 2: tick checkbox THẲNG trong bảng "Danh sách vụ án", bỏ hẳn modal tìm/chọn riêng (2026-12-05, `qlahs-sup.html`, nhánh `main`, commit `44afca2`, ĐÃ push + DEPLOY `qlahs-sup.web.app` VÀ `qlahsp2.web.app` (production) — chỉ compile-check qua Babel + smoke test (cả 2 URL tải sạch, `curl` ra 200), CHƯA kiểm chứng qua UI thật)
 
