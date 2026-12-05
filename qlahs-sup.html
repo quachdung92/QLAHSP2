@@ -975,6 +975,27 @@ function layDieuLuatVietTatBia(tenArr, dieuLuatArr) {
   return parts.join("; ");
 }
 
+// Dựng dữ liệu bìa hồ sơ (shape mà BiaHoSoNhan/BiaHoSoModal cần) THẲNG từ 1 doc "vuan" đã lưu + bị
+// can đã tải — dùng cho in bìa hồ sơ HÀNG LOẠT (xem ChonVuInBiaHoSoModal/InBiaHoSoHangLoatModal,
+// 2026-12-05). KHÁC `moInBia` trong SuaVuAnForm (đọc từ STATE đang gõ trên form, có thể chưa lưu) —
+// ở đây luôn đọc từ dữ liệu ĐÃ LƯU vì in hàng loạt chọn thẳng từ danh sách vụ án, không qua form sửa.
+function duLieuBiaTuVuAn(v, biCanList) {
+  const ds = (biCanList || []).map(bc => bc.hoTen).filter(Boolean);
+  const dsTenBc = [], dsDlBc = [];
+  (biCanList || []).forEach(bc => (bc.toiDanh || []).forEach((t, i) => { dsTenBc.push(t); dsDlBc.push((bc.dieuLuatBC || [])[i] || ""); }));
+  const dieuLuatBia = dsTenBc.length
+    ? layDieuLuatVietTatBia(dsTenBc, dsDlBc)
+    : layDieuLuatVietTatBia(v.vuanToiDanh || [], v.vuanDieuLuat || []);
+  return {
+    maNoiSinh: v.maNoiSinh, maNganhCap: v.maNganhCap || null,
+    tenVu: v.tenVu || "",
+    dieuLuat: dieuLuatBia || (v.vuanToiDanh || []).filter(Boolean).join("; ") || v.dieuLuat || "",
+    soQdKtva: v.soQdKtva || "", ngayQdKtva: fmtDate(v.ngayQdKtva),
+    ksvChinh: v.ksvChinh || "", ksvHoTro: (v.ksvHoTro || []).join(", "), dtvCbdt: v.dtvCbdt || "",
+    danhSachBiCan: ds,
+  };
+}
+
 // Đổi chỗ 1 "tội bổ sung" (chỉ số idx > 0) lên vị trí 0 để thành "tội chính" — dùng chung cho mọi
 // danh sách tội danh nhiều dòng (bị can lẫn vụ 0 bị can). Vị trí 0 LUÔN được coi là "tội chính"
 // xuyên suốt hệ thống (tính Biểu B10/TK tội danh, hiển thị "Tội danh chính"...) nên đổi chỗ vật lý
@@ -8753,20 +8774,19 @@ function InQRModal({ vuAn, onDong }) {
 // Dũng: "ko cần cho chọn số bản nhiều tập như phần in QR").
 const SO_BAN_BIA_HO_SO = 3;
 // Thang cỡ chữ Tên vụ án — thử từ to nhất, tự giảm dần nếu vụ tên dài tràn quá chiều cao ô cố định
-// 6cm (xem `Nhan`), KHÔNG đụng tới cỡ chữ các dòng còn lại (Điều luật/KTVA/Bị can/KSV/ĐTV vốn đã
-// nhỏ hơn hẳn, hiếm khi là nguyên nhân tràn). Hạ 1 nấc so với bản đầu (text-2xl → text-xl làm mức
-// TO NHẤT, theo yêu cầu Dũng "căn chỉnh lại phần tên vụ án cho bé lại đảm bảo trong khung đủ thông
-// tin") — nhường thêm chỗ cho Điều luật/KTVA/Bị can/KSV/ĐTV ngay cả khi tên vụ không dài tới mức
-// phải tự co qua thuật toán ở dưới.
+// 6cm (xem `BiaHoSoNhan`), KHÔNG đụng tới cỡ chữ các dòng còn lại (Điều luật/KTVA/Bị can/KSV/ĐTV
+// vốn đã nhỏ hơn hẳn, hiếm khi là nguyên nhân tràn). Hạ 1 nấc so với bản đầu (text-2xl → text-xl
+// làm mức TO NHẤT, theo yêu cầu Dũng "căn chỉnh lại phần tên vụ án cho bé lại đảm bảo trong khung
+// đủ thông tin") — nhường thêm chỗ cho Điều luật/KTVA/Bị can/KSV/ĐTV ngay cả khi tên vụ không dài
+// tới mức phải tự co qua thuật toán ở dưới.
 const CAP_CO_CHU_TEN_VU_BIA = ["text-xl", "text-lg", "text-base", "text-sm", "text-xs"];
 
-function BiaHoSoModal({ duLieu, onDong }) {
-  useEffect(() => {
-    const xuLy = (e) => { if (e.key === "Escape") onDong(); };
-    window.addEventListener("keydown", xuLy);
-    return () => window.removeEventListener("keydown", xuLy);
-  }, [onDong]);
-
+// 1 nhãn dán bìa hồ sơ (khung 152mm × 6cm, viền cắt, QR bên phải) — tách THÀNH COMPONENT RIÊNG
+// (2026-12-05, trước đó là 1 hàm con `Nhan` nằm trong closure của `BiaHoSoModal`, chỉ in 3 BẢN của
+// ĐÚNG 1 vụ) để `InBiaHoSoHangLoatModal` tái dùng được cho NHIỀU VỤ KHÁC NHAU trên cùng 1 trang —
+// mỗi nhãn tự co cỡ chữ Tên vụ RIÊNG (ref/state cục bộ của chính nó), không thể dùng 1 ref/state
+// chung như thiết kế cũ nếu có nhiều vụ khác nhau cùng hiển thị.
+function BiaHoSoNhan({ duLieu }) {
   // Đúng quy ước ghi trên mẫu gốc: "nếu vụ án nhiều bị can thì chỉ ghi tối đa 5 bị can rồi ghi
   // cùng đồng phạm" — tránh bìa hồ sơ dài lê thê nếu vụ có hàng chục bị can.
   const dsBiCanHienThi = (() => {
@@ -8781,8 +8801,8 @@ function BiaHoSoModal({ duLieu, onDong }) {
   // cột chữ bên trái (không phải cả ô, vì cột QR bên phải cố định nhỏ hơn 6cm, không bao giờ tràn).
   const contentRef = React.useRef(null);
   const [capChu, setCapChu] = React.useState(0);
-  // Đổi vụ/đổi tên vụ (hiếm khi xảy ra vì modal chỉ mở 1 lần cho 1 vụ, nhưng để chắc chắn luôn thử
-  // lại từ cỡ to nhất, không giữ cỡ đã thu nhỏ của vụ TRƯỚC đó).
+  // Đổi vụ/đổi tên vụ (hiếm khi xảy ra vì mỗi nhãn chỉ mở 1 lần cho 1 vụ, nhưng để chắc chắn luôn
+  // thử lại từ cỡ to nhất, không giữ cỡ đã thu nhỏ của vụ TRƯỚC đó).
   React.useLayoutEffect(() => { setCapChu(0); }, [duLieu.tenVu]);
   // Không khai báo mảng deps (chạy lại sau MỖI lần render) để tự đo lại ngay sau khi cỡ chữ vừa
   // giảm 1 nấc (gây re-render), lặp tới khi vừa khít hoặc đã chạm cỡ nhỏ nhất thì tự dừng (điều
@@ -8805,7 +8825,7 @@ function BiaHoSoModal({ duLieu, onDong }) {
     }
   });
 
-  const Nhan = () => (
+  return (
     <div className="bia-hs-tach border-2 border-slate-700 rounded-lg bg-white"
          style={{ height: "6cm", display: "flex", alignItems: "stretch", gap: "1rem", padding: "1rem" }}>
       <div ref={contentRef} className="min-w-0 space-y-0.5"
@@ -8826,6 +8846,14 @@ function BiaHoSoModal({ duLieu, onDong }) {
       </div>
     </div>
   );
+}
+
+function BiaHoSoModal({ duLieu, onDong }) {
+  useEffect(() => {
+    const xuLy = (e) => { if (e.key === "Escape") onDong(); };
+    window.addEventListener("keydown", xuLy);
+    return () => window.removeEventListener("keydown", xuLy);
+  }, [onDong]);
 
   const noiDung = (
     <div className="fixed inset-0 bg-black/40 z-50 overflow-auto print:bg-white print:overflow-visible">
@@ -8844,11 +8872,244 @@ function BiaHoSoModal({ duLieu, onDong }) {
           6cm — 3 nhãn + 2 khoảng cách luôn vừa đúng 1 trang A4 (khổ dọc 277mm vùng in, trừ lề
           10mm trên/dưới theo @page ở trên), không cần đo theo nội dung như bản trước. */}
       <div className="mx-auto my-8 print:my-0 flex flex-col gap-6" style={{ width: "152mm" }}>
-        {Array.from({ length: SO_BAN_BIA_HO_SO }, (_, i) => <Nhan key={i} />)}
+        {Array.from({ length: SO_BAN_BIA_HO_SO }, (_, i) => <BiaHoSoNhan key={i} duLieu={duLieu} />)}
       </div>
     </div>
   );
   return ReactDOM.createPortal(noiDung, document.getElementById("qr-print-root"));
+}
+
+// ── In bìa hồ sơ HÀNG LOẠT — chọn nhiều vụ KHÁC NHAU rồi tự dàn trang (2026-12-05, theo yêu cầu
+// Dũng: in trên giấy decal A4, 1 vụ/tờ tốn kém — cần tick chọn nhiều vụ, hệ thống tự gộp các vụ đó
+// lên cùng trang, tối đa SO_BIA_MOI_TRANG_HANG_LOAT vụ/trang, nhiều hơn tự sang trang sau). KHÁC
+// HẲN BiaHoSoModal ở trên (in SO_BAN_BIA_HO_SO=3 BẢN của ĐÚNG 1 vụ, để dán nhiều tập hồ sơ của
+// CÙNG vụ đó) — đây là NHIỀU VỤ KHÁC NHAU, mỗi vụ đúng 1 nhãn, không lặp lại.
+//
+// Mốc 4 vụ/trang tính từ đúng khổ nhãn hiện có (152mm rộng × 6cm cao, viền cắt — không đổi so với
+// BiaHoSoModal để 2 luồng in ra nhãn giống nhau tuyệt đối): vùng in A4 dọc trừ lề 10mm trên/dưới
+// (@page) còn ~277mm; 4 nhãn × 60mm + 3 khoảng cách (gap-6 ≈ 6.35mm) ≈ 259mm — vừa 1 trang, 5 nhãn
+// (≈325mm) thì KHÔNG còn vừa — nên 4 là mốc tối đa an toàn với khổ nhãn hiện tại, không phải số
+// tuỳ chọn tuỳ ý.
+const SO_BIA_MOI_TRANG_HANG_LOAT = 4;
+
+function InBiaHoSoHangLoatModal({ danhSachBia, onDong }) {
+  useEffect(() => {
+    const xuLy = (e) => { if (e.key === "Escape") onDong(); };
+    window.addEventListener("keydown", xuLy);
+    return () => window.removeEventListener("keydown", xuLy);
+  }, [onDong]);
+
+  const trang = [];
+  for (let i = 0; i < danhSachBia.length; i += SO_BIA_MOI_TRANG_HANG_LOAT) {
+    trang.push(danhSachBia.slice(i, i + SO_BIA_MOI_TRANG_HANG_LOAT));
+  }
+
+  const noiDung = (
+    <div className="fixed inset-0 bg-black/40 z-50 overflow-auto print:bg-white print:overflow-visible">
+      <style>{"@page { margin: 10mm; } @media print { .bia-hs-tach { break-inside: avoid; page-break-inside: avoid; } .bia-hl-trang { break-after: page; } .bia-hl-trang:last-child { break-after: auto; } }"}</style>
+      <div className="print:hidden flex flex-col items-center gap-3 pt-8 pb-4 px-4">
+        <div className="text-sm text-slate-400 text-center max-w-md">
+          {danhSachBia.length} bìa hồ sơ, dàn thành {trang.length} trang A4 (tối đa {SO_BIA_MOI_TRANG_HANG_LOAT} vụ/trang, đỡ tốn giấy decal).
+          In ra, cắt theo viền từng vụ rồi dán lên bìa hồ sơ giấy. Bấm "In" để in thật, hoặc Esc để đóng.
+        </div>
+        <div className="flex gap-2">
+          <button onClick={onDong} className="px-4 py-2 text-sm rounded-lg text-red-600 hover:bg-red-50">Đóng</button>
+          <button onClick={() => window.print()} className="px-4 py-2 text-sm rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-medium">In</button>
+        </div>
+      </div>
+      {trang.map((nhom, ti) => (
+        <div key={ti} className="bia-hl-trang mx-auto my-8 print:my-0 flex flex-col gap-6" style={{ width: "152mm", minHeight: "277mm" }}>
+          <div className="print:hidden text-xs text-slate-300 text-center">— Trang {ti + 1}/{trang.length} —</div>
+          {nhom.map((d, i) => <BiaHoSoNhan key={d.maNoiSinh || i} duLieu={d} />)}
+        </div>
+      ))}
+    </div>
+  );
+  return ReactDOM.createPortal(noiDung, document.getElementById("qr-print-root"));
+}
+
+// Chọn nhiều vụ để in bìa hồ sơ hàng loạt (bước 1, trước khi vào `InBiaHoSoHangLoatModal` ở trên).
+// Mở từ Dashboard (nút nhỏ cạnh tiêu đề, xem DashboardModule) — CỐ Ý không bày sẵn cả danh sách vụ
+// án ngay khi mở modal (dễ rối, danh sách có thể rất dài), chỉ hiện kết quả SAU KHI gõ từ khoá
+// hoặc chọn 1 KSV — cùng quy ước đã dùng ở "Tìm thủ công" (Giao nhận hồ sơ). Giữ lựa chọn trong 1
+// Map (id → vuAn đầy đủ, không chỉ Set id) để khối "Đã chọn" vẫn hiện đúng tên dù đổi bộ lọc làm
+// vụ đó rơi khỏi kết quả tìm hiện tại.
+function ChonVuInBiaHoSoModal({ onDong, onInBia }) {
+  const dsCanBo = useDanhSachCanBo();
+  const [dsVuDangGQ, dangTaiDangGQ] = useDanhSachDangGiaiQuyet();
+  const [dsVuDaGQ, setDsVuDaGQ] = useState(null);
+  const [dangTaiDaGQ, setDangTaiDaGQ] = useState(false);
+  const [phamVi, setPhamVi] = useState("dang"); // dang | da | tat_ca
+  const [tuKhoa, setTuKhoa] = useState("");
+  const [ksv, setKsv] = useState("tat_ca");
+  const [chon, setChon] = useState(new Map());
+  const [dangChuanBi, setDangChuanBi] = useState(false);
+
+  useEffect(() => {
+    if (phamVi === "dang" || dsVuDaGQ !== null || dangTaiDaGQ) return;
+    setDangTaiDaGQ(true);
+    dongBoColdCacheVuAnDaGiaiQuyet()
+      .then(ds => setDsVuDaGQ(ds))
+      .catch(err => { console.error(err); addToast("Lỗi khi tải vụ đã giải quyết: " + err.message, "error"); })
+      .finally(() => setDangTaiDaGQ(false));
+  }, [phamVi, dsVuDaGQ, dangTaiDaGQ]);
+
+  const dsKsv = useMemo(
+    () => [...new Set(dsCanBo.filter(c => c.vaiTro === "ksv").map(c => c.hoTen).filter(Boolean))].sort(),
+    [dsCanBo]
+  );
+
+  const nguon = useMemo(() => {
+    if (phamVi === "dang") return dsVuDangGQ;
+    if (phamVi === "da") return dsVuDaGQ;
+    if (!dsVuDangGQ || !dsVuDaGQ) return null;
+    return [...dsVuDangGQ, ...dsVuDaGQ];
+  }, [phamVi, dsVuDangGQ, dsVuDaGQ]);
+  const dangTaiNguon = phamVi === "dang" ? dangTaiDangGQ
+    : phamVi === "da" ? (dangTaiDaGQ || dsVuDaGQ === null)
+    : (dangTaiDangGQ || dangTaiDaGQ || dsVuDaGQ === null);
+
+  const GIOI_HAN_KET_QUA = 200;
+  const ketQua = useMemo(() => {
+    if (!nguon) return { list: [], tong: 0 };
+    const k = bd(tuKhoa.trim());
+    if (!k && ksv === "tat_ca") return { list: [], tong: 0 };
+    let rows = nguon;
+    if (ksv !== "tat_ca") rows = rows.filter(v => (v.ksvChinh || "").toLowerCase().includes(ksv.trim().toLowerCase()));
+    if (k) rows = rows.filter(v =>
+      bd(hienThiMa(v)).includes(k) || bd(v.tenVu).includes(k) || bd(v.dieuLuat).includes(k)
+      || bd(v.ksvChinh).includes(k) || khopSoQdKtva(v, k)
+    );
+    return { list: rows.slice(0, GIOI_HAN_KET_QUA), tong: rows.length };
+  }, [nguon, ksv, tuKhoa]);
+
+  const toggle = (v) => setChon(m => {
+    const m2 = new Map(m);
+    if (m2.has(v.id)) m2.delete(v.id); else m2.set(v.id, v);
+    return m2;
+  });
+  const chonTatCaKetQua = () => setChon(m => { const m2 = new Map(m); ketQua.list.forEach(v => m2.set(v.id, v)); return m2; });
+  const boChonTatCa = () => setChon(new Map());
+
+  const dsChonArr = useMemo(() => [...chon.values()], [chon]);
+  const soTrang = dsChonArr.length ? Math.ceil(dsChonArr.length / SO_BIA_MOI_TRANG_HANG_LOAT) : 0;
+
+  const inBiaDaChon = async () => {
+    if (!dsChonArr.length) return;
+    setDangChuanBi(true);
+    try {
+      const byVu = await batchLayBiCanList(dsChonArr.map(v => v.id));
+      const ds = dsChonArr.map(v => duLieuBiaTuVuAn(v, byVu[v.id] || []));
+      onInBia(ds);
+    } catch (err) {
+      console.error(err);
+      addToast("Lỗi khi tải dữ liệu bị can để in: " + err.message, "error");
+    } finally {
+      setDangChuanBi(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+      <div className="bg-white rounded-xl shadow-xl w-[720px] max-w-[96vw] max-h-[90vh] flex flex-col">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 shrink-0 gap-3">
+          <div className="min-w-0">
+            <div className="text-base font-semibold">🖨 In bìa hồ sơ hàng loạt</div>
+            <div className="text-xs text-slate-400 mt-0.5">
+              Chọn nhiều vụ — hệ thống tự dàn tối đa {SO_BIA_MOI_TRANG_HANG_LOAT} vụ/trang A4, đỡ tốn giấy decal hơn in từng vụ 1 tờ.
+            </div>
+          </div>
+          <button onClick={onDong} className="text-red-400 hover:text-red-600 text-sm font-medium shrink-0">Đóng ✕</button>
+        </div>
+
+        <div className="px-5 py-3 overflow-y-auto flex-1">
+          <div className="flex items-center gap-1 mb-2">
+            {[["dang", "Đang giải quyết"], ["da", "Đã giải quyết"], ["tat_ca", "Tất cả"]].map(([gt, nhan]) => (
+              <button key={gt} onClick={() => setPhamVi(gt)}
+                      className={"text-xs rounded-full px-2.5 py-1 border " + (phamVi === gt
+                        ? "bg-indigo-600 text-white border-indigo-600"
+                        : "bg-white text-slate-600 border-slate-300 hover:bg-slate-50")}>
+                {nhan}
+              </button>
+            ))}
+          </div>
+          <div className="flex gap-2 mb-2">
+            <input value={tuKhoa} onChange={e => setTuKhoa(e.target.value)}
+                   placeholder="Gõ tên vụ, tên KSV, tội danh/điều luật, hoặc số QĐ KTVA..."
+                   className="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+            <div className="w-56 shrink-0"><LocKsvComboBox dsKsv={dsKsv} ksv={ksv} onDoi={setKsv} /></div>
+          </div>
+          <GoiYTimKtva />
+
+          {dangTaiNguon && <div className="text-xs text-slate-400 mt-2">Đang tải danh sách vụ án...</div>}
+          {!dangTaiNguon && (tuKhoa.trim() || ksv !== "tat_ca") && ketQua.list.length === 0 && (
+            <div className="text-xs text-slate-400 mt-2">Không tìm thấy vụ nào khớp.</div>
+          )}
+          {!dangTaiNguon && !tuKhoa.trim() && ksv === "tat_ca" && (
+            <div className="text-xs text-slate-400 mt-2">Gõ từ khoá hoặc chọn 1 KSV để bắt đầu tìm vụ cần in.</div>
+          )}
+          {ketQua.list.length > 0 && (
+            <>
+              <div className="flex items-center justify-between mt-2 mb-1 gap-2">
+                <div className="text-xs text-slate-500">
+                  Khớp {ketQua.tong} vụ{ketQua.tong > GIOI_HAN_KET_QUA ? ` — hiện ${GIOI_HAN_KET_QUA} vụ đầu, gõ thêm để thu hẹp` : ""}.
+                </div>
+                <button onClick={chonTatCaKetQua} className="text-xs text-indigo-600 hover:underline shrink-0 whitespace-nowrap">
+                  + Chọn cả {ketQua.list.length} vụ này
+                </button>
+              </div>
+              <div className="border border-slate-200 rounded-lg overflow-hidden bg-white max-h-64 overflow-y-auto divide-y divide-slate-100">
+                {ketQua.list.map(v => {
+                  const daChon = chon.has(v.id);
+                  return (
+                    <label key={v.id} className={"flex items-center gap-2 px-3 py-2 text-sm cursor-pointer hover:bg-indigo-50/50 " + (daChon ? "bg-indigo-50" : "bg-white")}>
+                      <input type="checkbox" checked={daChon} onChange={() => toggle(v)} className="shrink-0" />
+                      <div className="flex-1 min-w-0">
+                        <div className="font-medium text-slate-800 truncate">{v.tenVu || "(chưa đặt tên)"}</div>
+                        <div className="text-xs text-slate-400 truncate">{hienThiMa(v)} — KSV: {v.ksvChinh || "—"} — QĐ KTVA: {fmtQdKtvaGon(v)}</div>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          {dsChonArr.length > 0 && (
+            <div className="mt-3 border-t border-slate-100 pt-3">
+              <div className="flex items-center justify-between mb-1">
+                <div className="text-xs font-medium text-slate-600">Đã chọn {dsChonArr.length} vụ</div>
+                <button onClick={boChonTatCa} className="text-xs text-red-500 hover:underline">Bỏ chọn tất cả</button>
+              </div>
+              <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                {dsChonArr.map(v => (
+                  <span key={v.id} className="inline-flex items-center gap-1 text-xs bg-slate-100 text-slate-700 rounded-full pl-2 pr-1 py-0.5">
+                    {v.tenVu || "(chưa đặt tên)"}
+                    <button onClick={() => toggle(v)} className="text-slate-400 hover:text-red-600 px-0.5">✕</button>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center justify-between px-5 py-3 border-t border-slate-200 shrink-0 bg-slate-50 rounded-b-xl gap-3">
+          <div className="text-xs text-slate-500">
+            {dsChonArr.length > 0
+              ? `${dsChonArr.length} vụ — ${soTrang} trang A4 (tối đa ${SO_BIA_MOI_TRANG_HANG_LOAT} vụ/trang)`
+              : "Chưa chọn vụ nào"}
+          </div>
+          <div className="flex gap-2 shrink-0">
+            <button onClick={onDong} className="px-4 py-2 text-sm rounded-lg text-slate-500 hover:bg-slate-100">Huỷ</button>
+            <button onClick={inBiaDaChon} disabled={!dsChonArr.length || dangChuanBi}
+                    className="px-4 py-2 text-sm rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-medium disabled:opacity-50 whitespace-nowrap">
+              {dangChuanBi ? <span className="flex items-center gap-1.5"><Spinner />Đang tải...</span> : `🖨 In bìa (${dsChonArr.length})`}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 const SO_BI_CAN_MAC_DINH = 10;
@@ -22425,6 +22686,10 @@ function DashboardModule() {
   // định, cần xử lý ngay" (2026-08-09, theo yêu cầu Dũng). Chỉ nêu rõ câu hỏi + cho xử lý NGAY tại
   // đây (mở thẳng đúng modal hành động, tái dùng nguyên vẹn — không tạo luồng ghi dữ liệu mới).
   const [dangXuLy, setDangXuLy] = useState(null); // { vuAn, modal: "gia_han"|"chuyen_giai_doan"|"hoan_thanh" }
+  // In bìa hồ sơ hàng loạt (2026-12-05, xem ChonVuInBiaHoSoModal/InBiaHoSoHangLoatModal) — 2 bước:
+  // chọn vụ (moChonBiaHangLoat) → chuẩn bị xong dữ liệu thì chuyển sang xem trước/in (dsBiaHangLoat).
+  const [moChonBiaHangLoat, setMoChonBiaHangLoat] = useState(false);
+  const [dsBiaHangLoat, setDsBiaHangLoat] = useState(null);
   // Riêng chiều "asc" (biểu đồ cần cũ→mới theo trục thời gian) — cacheKey khác "kybaocao:desc" ở
   // các module khác vì server phải trả đúng thứ tự này, không tự sort lại phía client.
   const kyList = useCollectionCache(
@@ -22506,7 +22771,16 @@ function DashboardModule() {
 
   return (
     <div>
-      <h2 className="text-lg font-semibold mb-4">Dashboard</h2>
+      <div className="flex items-center justify-between mb-4">
+        <h2 className="text-lg font-semibold">Dashboard</h2>
+        {/* Nút nhỏ cạnh tiêu đề, không thêm khối lớn vào trang chính — mở modal riêng để chọn vụ
+            (xem ChonVuInBiaHoSoModal), tránh làm Dashboard rối thêm (2026-12-05, theo yêu cầu Dũng:
+            in bìa hồ sơ trên giấy decal A4, 1 vụ/tờ tốn kém — cần in nhiều vụ chung 1 trang). */}
+        <button onClick={() => setMoChonBiaHangLoat(true)}
+                className="text-xs px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-medium shrink-0">
+          🖨 In bìa hồ sơ hàng loạt
+        </button>
+      </div>
       <div className="grid grid-cols-3 gap-4 mb-6">
         {THU_TU_GIAI_DOAN.map(gd => (
           <div key={gd} className="bg-white border border-slate-200 rounded-xl p-4">
@@ -22588,6 +22862,16 @@ function DashboardModule() {
       )}
       {dangXuLy?.modal === "hoan_thanh" && (
         <HoanThanhVuAnModal vuAnId={dangXuLy.vuAn.id} onDong={() => setDangXuLy(null)} onXong={() => setDangXuLy(null)} />
+      )}
+
+      {moChonBiaHangLoat && (
+        <ChonVuInBiaHoSoModal
+          onDong={() => setMoChonBiaHangLoat(false)}
+          onInBia={(ds) => { setDsBiaHangLoat(ds); setMoChonBiaHangLoat(false); }}
+        />
+      )}
+      {dsBiaHangLoat && (
+        <InBiaHoSoHangLoatModal danhSachBia={dsBiaHangLoat} onDong={() => setDsBiaHangLoat(null)} />
       )}
     </div>
   );

@@ -2,6 +2,62 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## In bìa hồ sơ HÀNG LOẠT — chọn nhiều vụ, tự dàn trang (tối đa 4 vụ/trang A4), mở từ Dashboard (2026-12-05, `qlahs-sup.html`, nhánh `main`, CHƯA commit/push/deploy — chỉ compile-check qua Babel, CHƯA kiểm chứng qua UI thật)
+
+Theo yêu cầu Dũng: "In bìa hồ sơ" đã có (xem mục "In bìa hồ sơ..." ở dưới) chỉ in được **1 vụ/lần**
+— mỗi lần bấm luôn ra đúng 3 bản CỦA CÙNG 1 vụ (`SO_BAN_BIA_HO_SO`), không có cách nào gộp NHIỀU VỤ
+KHÁC NHAU lên chung 1 trang. Dũng đang in trên giấy decal A4, "1 vụ 1 tờ tốn kém quá" — muốn tick
+chọn nhiều vụ rồi hệ thống tự dàn trang, có mức tối đa (ví dụ 4 vụ/trang), vượt thì tự sang trang
+sau; thực hiện trên Dashboard nhưng UI phải "đỡ rối".
+
+**Thiết kế 2 bước, tách biệt hẳn khỏi tính năng "in 3 bản của 1 vụ" đã có (không đụng/không đổi
+hành vi cũ)**:
+1. **`ChonVuInBiaHoSoModal`** (bước chọn) — modal riêng mở từ **1 nút nhỏ cạnh tiêu đề "Dashboard"**
+   (`DashboardModule`, KHÔNG thêm khối lớn vào trang chính — bấm vào mới mở modal, Dashboard mặc
+   định vẫn y hệt trước, đúng yêu cầu "đỡ rối"). Bên trong modal: tìm kiếm theo đúng pattern đã có
+   ở "Tìm thủ công" (Giao nhận hồ sơ) — toggle phạm vi Đang/Đã giải quyết/Tất cả + ô tìm tự do (mã
+   vụ/tên vụ/điều luật/KSV/số QĐ KTVA) + combobox KSV gõ tìm (`LocKsvComboBox`) — **CỐ Ý không bày
+   sẵn cả danh sách vụ án** khi vừa mở (dễ rối với danh sách dài), chỉ hiện kết quả SAU KHI gõ từ
+   khoá hoặc chọn 1 KSV. Mỗi dòng kết quả có checkbox; nút **"+ Chọn cả N vụ này"** chọn nguyên kết
+   quả đang lọc (tiện khi cần in cả lô theo 1 KSV/1 đợt). Lựa chọn lưu trong 1 `Map` (id → vụ đầy
+   đủ, không chỉ `Set` id) để khối "Đã chọn N vụ" (chip, bấm ✕ bỏ từng vụ) vẫn hiện đúng tên dù đổi
+   bộ lọc làm vụ đó rơi khỏi kết quả tìm hiện tại. Thanh dưới cùng hiện "N vụ — M trang A4" + nút
+   "🖨 In bìa (N)".
+2. **`InBiaHoSoHangLoatModal`** (bước xem trước/in) — bấm "In bìa" ở bước 1 → tải bị can hàng loạt
+   qua `batchLayBiCanList` (đã có sẵn, dùng chung) → dựng dữ liệu từng vụ qua hàm mới
+   `duLieuBiaTuVuAn(v, biCanList)` (đặt cạnh `layDieuLuatVietTatBia`, đọc THẲNG từ `vuan` đã lưu —
+   KHÁC `moInBia` trong `SuaVuAnForm` vốn đọc từ state đang gõ trên form) → chia mảng kết quả thành
+   các trang `SO_BIA_MOI_TRANG_HANG_LOAT = 4` vụ/trang, mỗi trang là 1 `<div>` 152mm rộng với CSS
+   `break-after: page` (cùng kỹ thuật `InTagLuuTruModal` đã dùng cho tag lưu trữ) — portal vào
+   `#qr-print-root` như mọi màn in khác trong app.
+
+**Mốc 4 vụ/trang tính theo đúng khổ nhãn hiện có** (152mm rộng × 6cm cao, viền cắt — GIỮ NGUYÊN,
+không đổi khổ nhãn để 2 luồng in ra giống nhau tuyệt đối): vùng in A4 dọc trừ lề 10mm trên/dưới
+(`@page`) còn ~277mm; 4 nhãn × 60mm + 3 khoảng cách (`gap-6` ≈ 6.35mm) ≈ 259mm — vừa 1 trang; 5
+nhãn (≈325mm) thì KHÔNG còn vừa — nên 4 là mốc tối đa AN TOÀN với khổ nhãn hiện tại (hằng số cố
+định, không cho chọn khác, giống cách `SO_BAN_BIA_HO_SO=3` của tính năng cũ cũng không cho chọn).
+
+**Tách `Nhan` (hàm con nằm trong closure của `BiaHoSoModal`) thành component top-level
+`BiaHoSoNhan({ duLieu })`** — bắt buộc phải tách vì thiết kế cũ dùng 1 `ref`/`state` DUY NHẤT (đo
+tràn chữ Tên vụ) cho cả 3 bản của ĐÚNG 1 vụ; in hàng loạt cần NHIỀU vụ khác nhau cùng lúc, mỗi nhãn
+phải tự co cỡ chữ Tên vụ RIÊNG (không thể dùng 1 ref chung). `BiaHoSoModal` (tính năng cũ, in 3 bản
+1 vụ) đổi sang gọi `<BiaHoSoNhan duLieu={duLieu} />` × 3 — markup/logic đo-tràn-chữ giữ NGUYÊN
+100%, chỉ đổi từ hàm con sang component riêng, không thay đổi hành vi hiển thị.
+
+**Đã kiểm chứng**: biên dịch qua `@babel/core`+`@babel/preset-react` (cài tạm trong scratchpad) —
+sạch, không lỗi cú pháp. **CHƯA kiểm chứng qua UI thật với dữ liệu Supabase thật** (không có tài
+khoản đăng nhập trong phiên này) — Dũng nên tự thử trên `qlahs-sup.web.app` trước khi deploy
+production: (1) mở Dashboard, bấm "🖨 In bìa hồ sơ hàng loạt", gõ tìm hoặc chọn 1 KSV, tích vài vụ
+(xen cả vụ có/không có `maNganhCap`, có/không có bị can); (2) bấm "+ Chọn cả N vụ này" xác nhận
+chọn đúng hết kết quả đang lọc; (3) bấm "🖨 In bìa (N)", xác nhận modal xem trước dàn ĐÚNG 4 vụ/
+trang, trang cuối (ít hơn 4 vụ) vẫn hiện đủ, mỗi nhãn đúng thông tin/QR đúng vụ (không lẫn giữa các
+vụ); (4) bấm "In" (hoặc Ctrl+P xem Print Preview) xác nhận mỗi trang A4 đúng tách rời, không bị
+nhãn tràn sang trang khác giữa chừng; (5) xác nhận tính năng cũ "🖨 In bìa hồ sơ" (1 vụ, 3 bản) ở
+`ThemVuAnForm`/`SuaVuAnForm` vẫn hoạt động y hệt trước (không bị ảnh hưởng bởi việc tách
+`BiaHoSoNhan`). Chưa commit/push/deploy — đang để nguyên trên `main` theo đúng nhánh người dùng
+đang làm việc, chờ Dũng xác nhận qua UI thật trước khi đẩy lên `qlahs-sup.web.app`/
+`qlahsp2.web.app`.
+
 ## Thêm tab "Án điểm / Rút KN" ngay trong "Án đã giải quyết" (2026-12-02, `qlahs-sup.html`, nhánh `main`, commit `da75c40`, ĐÃ push + DEPLOY `qlahs-sup.web.app` VÀ `qlahsp2.web.app` (production) — chỉ compile-check qua Babel + smoke test (trang tải sạch, qlahs-sup.web.app xác nhận 0 lỗi console thật), CHƯA đăng nhập kiểm chứng qua UI thật)
 
 Theo yêu cầu Dũng ngay sau khi hỏi "xem thống kê án điểm/rút kinh nghiệm ở đâu" — thống kê này lúc
