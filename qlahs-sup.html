@@ -8715,7 +8715,7 @@ function InQRModal({ vuAn, onDong }) {
   const oDuocDien = new Set(THU_TU_O_GOC_GIAY.slice(0, soLuong));
 
   const noiDung = (
-    <div className="fixed inset-0 bg-black/40 z-50 overflow-auto print:bg-white print:overflow-visible">
+    <div className="fixed inset-0 bg-black/40 z-50 overflow-auto print:static print:block print:bg-white print:overflow-visible">
       {/* Canh giữa bằng margin:auto (mx-auto) thay vì flex items-center — flex-center kết hợp
           overflow-auto có lỗi CSS phổ biến: khi nội dung cao/rộng hơn khung nhìn, phần tràn ra ở
           ĐẦU (trên/trái) bị cắt mất, không cuộn tới được (đây chính là lý do khung QR ở góc trên
@@ -8906,7 +8906,7 @@ function BiaHoSoModal({ duLieu, onDong }) {
   }, [onDong]);
 
   const noiDung = (
-    <div className="fixed inset-0 bg-black/40 z-50 overflow-auto print:bg-white print:overflow-visible">
+    <div className="fixed inset-0 bg-black/40 z-50 overflow-auto print:static print:block print:bg-white print:overflow-visible">
       <style>{"@page { margin: 10mm; } @media print { .bia-hs-tach { break-inside: avoid; page-break-inside: avoid; } }"}</style>
       <div className="print:hidden flex flex-col items-center gap-3 pt-8 pb-4 px-4">
         <div className="text-sm text-slate-400 text-center max-w-md">
@@ -8955,7 +8955,7 @@ function InBiaHoSoHangLoatModal({ danhSachBia, onDong }) {
   }
 
   const noiDung = (
-    <div className="fixed inset-0 bg-black/40 z-50 overflow-auto print:bg-white print:overflow-visible">
+    <div className="fixed inset-0 bg-black/40 z-50 overflow-auto print:static print:block print:bg-white print:overflow-visible">
       <style>{"@page { margin: 10mm; } @media print { .bia-hs-tach { break-inside: avoid; page-break-inside: avoid; } .bia-hl-trang { break-after: page; } .bia-hl-trang:last-child { break-after: auto; } }"}</style>
       <div className="print:hidden flex flex-col items-center gap-3 pt-8 pb-4 px-4">
         <div className="text-sm text-slate-400 text-center max-w-md">
@@ -20628,7 +20628,7 @@ function InTagLuuTruModal({ dsHoSo, onDong }) {
   for (let i = 0; i < dsHoSo.length; i += 6) trang.push(dsHoSo.slice(i, i + 6));
 
   const noiDung = (
-    <div className="fixed inset-0 bg-black/40 z-50 overflow-auto print:bg-white print:overflow-visible">
+    <div className="fixed inset-0 bg-black/40 z-50 overflow-auto print:static print:block print:bg-white print:overflow-visible">
       <style>{"@page { margin: 5mm; } @media print { .tag-trang { break-after: page; } .tag-trang:last-child { break-after: auto; } }"}</style>
       <div className="print:hidden flex flex-col items-center gap-3 pt-8 pb-4 px-4">
         <div className="text-sm text-slate-400">Xem trước — {dsHoSo.length} tag, {trang.length} trang A4. Bấm "In" để in thật, hoặc Esc để đóng.</div>

@@ -2,6 +2,43 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Bug đã sửa: in bìa hồ sơ hàng loạt (và 3 màn in khác) bị gộp còn "1 sheet of paper", cắt mất phần sau (2026-12-05, `qlahs-sup.html`, nhánh `main`, CHƯA commit/push/deploy — chỉ compile-check qua Babel, CHƯA in thử giấy thật)
+
+Dũng gửi ảnh chụp hộp thoại in thật của Chrome: chọn 8 vụ để in bìa hàng loạt, hộp thoại in báo
+**"1 sheet of paper"** — đúng khớp triệu chứng CŨ đã từng gặp và sửa cho "Biên bản giao nhận hồ sơ"
+(xem mục "Fix bản in A4 bị cắt mất vụ án khi danh sách dài hơn 1 trang", 2026-07-17): khung bọc
+ngoài dùng `position:fixed` (để xem trước cuộn được trên MÀN HÌNH) nhưng LÚC IN THẬT, `fixed` ép
+khối cao đúng 1 viewport rồi `overflow-auto` chỉ cho xem phần cuộn được TRONG viewport đó — in ra
+chỉ lấy đúng những gì "nhìn thấy" lúc đó (≈1 trang), các trang sau (`break-after: page`) bị cắt mất
+hoàn toàn thay vì tự sang trang.
+
+**Rà lại y hệt bug này ở CẢ 4 màn in dùng chung 1 class `fixed inset-0 ... overflow-auto`** (bản sửa
+2026-07-17 chỉ áp dụng cho `BienBanGiaoNhanIn`/`InSoLuuTruModal`, CHƯA lan sang 4 nơi còn lại —
+khoảng trống chưa ai phát hiện cho tới khi tính năng in bìa hàng loạt mới có khiến người dùng thật
+sự in NHIỀU vụ/NHIỀU trang cùng lúc): `InQRModal` (in mã QR), `BiaHoSoModal` (in bìa 1 vụ/3 bản),
+`InBiaHoSoHangLoatModal` (in bìa hàng loạt — đúng màn Dũng vừa gặp lỗi), `InTagLuuTruModal` (in tag
+Nộp lưu kho, cũng chia nhiều trang `break-after: page` giống hệt — RỦI RO Y HỆT nếu 1 đợt lưu kho
+có hơn 6 hồ sơ, dù chưa ai báo lỗi này ở đó).
+
+**Đã sửa đồng loạt cả 4** — thêm `print:static print:block` vào đúng class đã có sẵn
+(`print:bg-white print:overflow-visible`), khớp NGUYÊN VĂN cách đã sửa + đã kiểm chứng cho
+`BienBanGiaoNhanIn`/`InSoLuuTruModal` trước đây — lúc in, khung bọc ngoài chuyển về luồng tài liệu
+bình thường (không còn ép cao 1 viewport), nội dung tự tràn ra nhiều trang theo đúng `break-after:
+page` của từng trang con. Đã kiểm tra không có `position:absolute` nào trong 4 modal này PHỤ THUỘC
+vào khung ngoài đang `fixed` (duy nhất 1 chỗ dùng `absolute` trong `InQRModal`, đã có sẵn
+`position:relative` RIÊNG của chính ô lưới chứa nó — không liên quan khung ngoài, không bị ảnh
+hưởng khi đổi `fixed`→`static` lúc in).
+
+**Đã kiểm chứng**: biên dịch qua `@babel/core`+`@babel/preset-react` — sạch. Đối chiếu đúng 4 vị trí
+bằng `grep` (xác nhận chỉ đúng 4 chỗ khớp class cũ, áp dụng `replace_all` 1 lần, không sót/không
+thừa). **CHƯA in thử lại bằng Chrome thật** (không có tài khoản đăng nhập/dữ liệu Supabase thật
+trong phiên này để tái hiện đúng màn hình Dũng gặp) — đây là áp dụng LẠI nguyên văn 1 fix ĐÃ được
+kiểm chứng qua in thật trước đó cho 2 màn khác cùng lớp bug, nhưng Dũng vẫn nên tự in thử lại đúng
+8 vụ như lần trước trên `qlahs-sup.web.app`, xác nhận hộp thoại in báo đúng "2 sheets of paper"
+(8 vụ ÷ 4 vụ/trang) thay vì "1 sheet", trước khi tin tưởng tuyệt đối — đặc biệt cũng thử lại "In mã
+QR"/"In bìa hồ sơ" (1 vụ, 3 bản)/"Nộp lưu kho → In tag" xem có bị ảnh hưởng gì không (không nên có,
+nhưng đây là 2 màn chưa từng gặp report lỗi cụ thể nên chưa có gì để so sánh trước/sau).
+
 ## In bìa hồ sơ hàng loạt — sửa lại lần 2: tick checkbox THẲNG trong bảng "Danh sách vụ án", bỏ hẳn modal tìm/chọn riêng (2026-12-05, `qlahs-sup.html`, nhánh `main`, commit `44afca2`, ĐÃ push + DEPLOY `qlahs-sup.web.app` VÀ `qlahsp2.web.app` (production) — chỉ compile-check qua Babel + smoke test (cả 2 URL tải sạch, `curl` ra 200), CHƯA kiểm chứng qua UI thật)
 
 Ngay sau khi chuyển nút sang tab "Danh sách vụ án" (mục ngay dưới đây) — Dũng phản hồi tiếp, kèm
