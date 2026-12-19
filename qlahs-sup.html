@@ -22489,6 +22489,11 @@ function PhanCongBaoCaoChiTietModal({ bangHienTai, onDong }) {
                   <button onClick={() => setKyChon(new Set())}
                           className="text-xs text-slate-500 hover:text-slate-700 font-medium">Bỏ chọn tất cả</button>
                   <span className="text-xs text-slate-400">Đã chọn {kyChon.size} kỳ</span>
+                  <span className="text-xs text-slate-500 ml-2">Chọn cả năm công tác:</span>
+                  {[...new Set(listBaoCao.filter(k => k.loai !== "luu_tru").map(k => suyNamCongTac(k).nam).filter(Boolean))].sort((a, b) => b - a).map(n => (
+                    <button key={n} onClick={() => setKyChon(new Set(listBaoCao.filter(k => k.loai !== "luu_tru" && suyNamCongTac(k).nam === n).map(k => k.id)))}
+                            className="text-xs px-2 py-0.5 rounded border border-indigo-300 text-indigo-700 hover:bg-indigo-50">{n}</button>
+                  ))}
                 </div>
                 <div className="border border-slate-200 rounded-lg max-h-64 overflow-auto mb-4">
                   <table className="w-full text-sm">
@@ -22560,7 +22565,7 @@ function PhanCongBaoCaoChiTietModal({ bangHienTai, onDong }) {
                     <th colSpan={7} className="text-center px-2 py-1 border-b border-r border-slate-200 font-medium bg-blue-50">Điều tra</th>
                     <th colSpan={7} className="text-center px-2 py-1 border-b border-r border-slate-200 font-medium bg-purple-50">Truy tố</th>
                     <th colSpan={7} className="text-center px-2 py-1 border-b border-r border-slate-200 font-medium bg-emerald-50">Xét xử</th>
-                    <th colSpan={7} className="text-center px-2 py-1 border-b border-slate-200 font-medium bg-amber-50">Tổng</th>
+                    <th colSpan={11} className="text-center px-2 py-1 border-b border-slate-200 font-medium bg-amber-50">Tổng</th>
                   </tr>
                   <tr className="text-[10px] text-slate-500">
                     {["dieu_tra", "truy_to", "xet_xu"].map((gd, gi) => (
@@ -22574,6 +22579,10 @@ function PhanCongBaoCaoChiTietModal({ bangHienTai, onDong }) {
                         <th className="px-1 py-1 border-b border-r border-slate-200 font-normal">Tỉ lệ GQ</th>
                       </React.Fragment>
                     ))}
+                    <th className="px-1 py-1 border-b border-slate-200 font-normal" title="Tồn đầu kỳ sớm nhất đã chọn (chọn cả năm = án tồn chuyển từ năm trước sang)">Tồn đầu V</th>
+                    <th className="px-1 py-1 border-b border-slate-200 font-normal">Tồn đầu BC</th>
+                    <th className="px-1 py-1 border-b border-slate-200 font-normal" title="Số vụ/bị can mới được phân công trong các kỳ đã chọn — chọn cả năm công tác mới thì về 0">PC trong kỳ V</th>
+                    <th className="px-1 py-1 border-b border-slate-200 font-normal">PC trong kỳ BC</th>
                     <th className="px-1 py-1 border-b border-slate-200 font-normal cursor-pointer" onClick={() => doiSort("tongVu")}>Tổng V{muiTen("tongVu")}</th>
                     <th className="px-1 py-1 border-b border-slate-200 font-normal">Tổng BC</th>
                     <th className="px-1 py-1 border-b border-slate-200 font-normal cursor-pointer" onClick={() => doiSort("gqVu")}>GQ V{muiTen("gqVu")}</th>
@@ -22600,6 +22609,10 @@ function PhanCongBaoCaoChiTietModal({ bangHienTai, onDong }) {
                           </td>
                         </React.Fragment>
                       ))}
+                      <td className="px-1 py-1.5 text-center">{r.tong.tonDauVu}</td>
+                      <td className="px-1 py-1.5 text-center text-slate-400">{r.tong.tonDauBc}</td>
+                      <td className="px-1 py-1.5 text-center">{r.tong.tongVu - r.tong.tonDauVu}</td>
+                      <td className="px-1 py-1.5 text-center text-slate-400">{r.tong.tongBc - r.tong.tonDauBc}</td>
                       <td className="px-1 py-1.5 text-center font-semibold">{r.tong.tongVu}</td>
                       <td className="px-1 py-1.5 text-center text-slate-500">{r.tong.tongBc}</td>
                       <td className="px-1 py-1.5 text-center font-semibold">{r.tong.gqVu}</td>
@@ -22610,7 +22623,7 @@ function PhanCongBaoCaoChiTietModal({ bangHienTai, onDong }) {
                     </tr>
                   ))}
                   {hienThi.length === 0 && (
-                    <tr><td colSpan={29} className="px-3 py-6 text-center text-slate-400">Không có KSV nào.</td></tr>
+                    <tr><td colSpan={33} className="px-3 py-6 text-center text-slate-400">Không có KSV nào.</td></tr>
                   )}
                 </tbody>
               </table>
@@ -25337,7 +25350,7 @@ function ktslDoanVan(kq, cheDo) {
 // xét xử xong, thì chưa tính).
 async function ktslAnDiemRutKN() {
   const rows = await ktslLayHet("vuan",
-    "id,maNganhCap,maNoiSinh,tenVu,trangThai,coQuanThuLy,ksvChinh,anDiem,kyAnDiemId,phienToaRutKN,kyHoanThanh,ngayQuyetDinh,soBanAn,daXoa");
+    "id,maNganhCap,maNoiSinh,tenVu,trangThai,coQuanThuLy,ksvChinh,anDiem,kyAnDiemId,phienToaRutKN,kyHoanThanh,ngayQuyetDinh,soBanAn,soBiCan,daXoa");
   const list = rows.filter(v => !v.daXoa);
   const anDiemList = list.filter(v => v.anDiem);
   const rutKNList = list.filter(v => v.phienToaRutKN && v.trangThai === "da_xet_xu");
@@ -25366,13 +25379,14 @@ function KtslBangDong({ dong, kyTen, onMoVu, onSuaKy, gioiHan = 300 }) {
       <table className="w-full text-xs">
         <thead className="bg-slate-50 sticky top-0"><tr>
           <th className="p-2 text-left">Mã vụ</th><th className="p-2 text-left">Tên vụ</th>
-          <th className="p-2 text-left">Chi tiết</th><th className="p-2"></th>
+          <th className="p-2 text-left">Chi tiết</th><th className="p-2 text-center">Bị can</th><th className="p-2"></th>
         </tr></thead>
         <tbody>{ds.map((d, i) => (
           <tr key={i} className="border-t border-slate-100 align-top">
             <td className="p-2 font-mono whitespace-nowrap">{hienThiMa(d.vu) || d.maVuAn}</td>
             <td className="p-2">{d.vu?.tenVu || "—"}<div className="text-slate-400">{d.vu?.ksvChinh || ""}</div></td>
             <td className="p-2">{d.chiTiet}</td>
+            <td className="p-2 text-center">{d.vu?.soBiCan ?? 0}</td>
             <td className="p-2 whitespace-nowrap">
               <button onClick={() => onMoVu(d.maVuAn)} className="text-indigo-600 hover:underline mr-2">Mở vụ</button>
               {d.suKien && <button onClick={() => onSuaKy(d.suKien)} className="text-amber-700 hover:underline">Sửa kỳ</button>}
@@ -25401,6 +25415,23 @@ function AnDiemRutKNPanel() {
   const [suaKy, setSuaKy] = useState(null);
   const onMoVu = (id) => setXemVu(id);
   const onSuaKy = (sk) => setSuaKy(sk);
+  // Năm công tác (2026-12-19): Án điểm / Án xét xử rút KN tính và RESET theo năm — chỉ đếm vụ có kỳ
+  // (kỳ được tích / kỳ xét xử xong) thuộc năm đang chọn. "tat_ca" = mọi năm (gồm cả vụ chưa gán kỳ).
+  const namCuaKy = useMemo(() => Object.fromEntries(dsKy.map(k => [k.id, suyNamCongTac(k).nam])), [dsKy]);
+  const dsNamCT = useMemo(() => [...new Set(Object.values(namCuaKy).filter(Boolean))].sort((a, b) => b - a), [namCuaKy]);
+  const [namChon, setNamChon] = useState(null);
+  const nam = namChon || (dsNamCT[0] ? String(dsNamCT[0]) : "tat_ca");
+  const locNam = (ds, truong) => nam === "tat_ca" ? ds : ds.filter(v => v[truong] && String(namCuaKy[v[truong]]) === nam);
+  const gomKy = (ds, truong) => {
+    const m = new Map();
+    ds.forEach(v => { const id = v[truong] || null; if (!m.has(id)) m.set(id, []); m.get(id).push(v); });
+    return m;
+  };
+  const tongBc = (ds) => ds.reduce((t, v) => t + (v.soBiCan || 0), 0);
+  const adNam = kqAd ? locNam(kqAd.anDiemList, "kyAnDiemId") : [];
+  const rkNam = kqAd ? locNam(kqAd.rutKNList, "kyHoanThanh") : [];
+  const adMap = useMemo(() => gomKy(adNam, "kyAnDiemId"), [kqAd, nam, namCuaKy]);
+  const rkMap = useMemo(() => gomKy(rkNam, "kyHoanThanh"), [kqAd, nam, namCuaKy]);
 
   const chay = async () => {
     setDang(true); setLoi(""); setKqAd(null);
@@ -25425,17 +25456,28 @@ function AnDiemRutKNPanel() {
         xử xong, hoặc cuối cùng giải quyết hình thức khác, thì chưa tính.
       </div>
       {loi && <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg p-3">{loi}</div>}
-      <button onClick={chay} disabled={dang} className="px-4 py-2 bg-indigo-600 text-white text-sm rounded-md disabled:opacity-50">
-        {dang ? "Đang kiểm tra..." : "Thống kê"}
-      </button>
+      <div className="flex items-center gap-3 flex-wrap">
+        <button onClick={chay} disabled={dang} className="px-4 py-2 bg-indigo-600 text-white text-sm rounded-md disabled:opacity-50">
+          {dang ? "Đang kiểm tra..." : "Thống kê"}
+        </button>
+        <div className="flex items-center gap-1">
+          <span className="text-xs text-slate-500 mr-1">Năm công tác:</span>
+          {[...dsNamCT.map(String), "tat_ca"].map(n => (
+            <button key={n} onClick={() => setNamChon(n)}
+                    className={`px-2.5 py-1 text-xs rounded-md border ${nam === n ? "bg-indigo-600 text-white border-indigo-600" : "bg-white text-slate-600 border-slate-300 hover:bg-slate-50"}`}>
+              {n === "tat_ca" ? "Tất cả" : n}
+            </button>
+          ))}
+        </div>
+      </div>
       {kqAd && (<div className="grid md:grid-cols-2 gap-4">
         <div>
-          <div className="font-semibold text-sm mb-2">Án điểm — theo kỳ được tích ({kqAd.anDiemList.length} vụ)</div>
+          <div className="font-semibold text-sm mb-2">Án điểm — theo kỳ được tích ({adNam.length} vụ / {tongBc(adNam)} bị can)</div>
           <div className="overflow-auto max-h-[480px] border border-slate-200 rounded-lg">
             <table className="w-full text-sm">
-              <thead className="bg-slate-50 sticky top-0"><tr><th className="p-2 text-left">Kỳ</th><th className="p-2">Số vụ</th></tr></thead>
+              <thead className="bg-slate-50 sticky top-0"><tr><th className="p-2 text-left">Kỳ</th><th className="p-2">Số vụ</th><th className="p-2">Số bị can</th></tr></thead>
               <tbody>
-                {dsKyHienThi(kqAd.anDiemTheoKy).map(([id, ds]) => (
+                {dsKyHienThi(adMap).map(([id, ds]) => (
                   <React.Fragment key={id || "none"}>
                     <tr className="border-t border-slate-100">
                       <td className="p-2">
@@ -25444,26 +25486,27 @@ function AnDiemRutKNPanel() {
                         </button>
                       </td>
                       <td className="p-2 text-center font-semibold">{ds.length}</td>
+                      <td className="p-2 text-center text-slate-600">{tongBc(ds)}</td>
                     </tr>
                     {moKyAd === id && (
-                      <tr><td colSpan={2} className="p-2 bg-slate-50">
+                      <tr><td colSpan={3} className="p-2 bg-slate-50">
                         <KtslBangDong dong={ds.map(v => ({ maVuAn: v.id, vu: v, chiTiet: v.ksvChinh || "—" }))} kyTen={kyTen} onMoVu={onMoVu} onSuaKy={onSuaKy} />
                       </td></tr>
                     )}
                   </React.Fragment>
                 ))}
-                {kqAd.anDiemList.length === 0 && <tr><td colSpan={2} className="p-3 text-center text-slate-400">Chưa có vụ nào đánh dấu "Án điểm".</td></tr>}
+                {adNam.length === 0 && <tr><td colSpan={3} className="p-3 text-center text-slate-400">Chưa có vụ nào đánh dấu "Án điểm".</td></tr>}
               </tbody>
             </table>
           </div>
         </div>
         <div>
-          <div className="font-semibold text-sm mb-2">Án xét xử rút kinh nghiệm — theo kỳ xét xử xong ({kqAd.rutKNList.length} vụ)</div>
+          <div className="font-semibold text-sm mb-2">Án xét xử rút kinh nghiệm — theo kỳ xét xử xong ({rkNam.length} vụ / {tongBc(rkNam)} bị can)</div>
           <div className="overflow-auto max-h-[480px] border border-slate-200 rounded-lg">
             <table className="w-full text-sm">
-              <thead className="bg-slate-50 sticky top-0"><tr><th className="p-2 text-left">Kỳ</th><th className="p-2">Số vụ</th></tr></thead>
+              <thead className="bg-slate-50 sticky top-0"><tr><th className="p-2 text-left">Kỳ</th><th className="p-2">Số vụ</th><th className="p-2">Số bị can</th></tr></thead>
               <tbody>
-                {dsKyHienThi(kqAd.rutKNTheoKy).map(([id, ds]) => (
+                {dsKyHienThi(rkMap).map(([id, ds]) => (
                   <React.Fragment key={id || "none"}>
                     <tr className="border-t border-slate-100">
                       <td className="p-2">
@@ -25472,15 +25515,16 @@ function AnDiemRutKNPanel() {
                         </button>
                       </td>
                       <td className="p-2 text-center font-semibold">{ds.length}</td>
+                      <td className="p-2 text-center text-slate-600">{tongBc(ds)}</td>
                     </tr>
                     {moKyRk === id && (
-                      <tr><td colSpan={2} className="p-2 bg-slate-50">
+                      <tr><td colSpan={3} className="p-2 bg-slate-50">
                         <KtslBangDong dong={ds.map(v => ({ maVuAn: v.id, vu: v, chiTiet: `${v.soBanAn ? "Bản án " + v.soBanAn + " — " : ""}${fmtDate(v.ngayQuyetDinh)}` }))} kyTen={kyTen} onMoVu={onMoVu} onSuaKy={onSuaKy} />
                       </td></tr>
                     )}
                   </React.Fragment>
                 ))}
-                {kqAd.rutKNList.length === 0 && <tr><td colSpan={2} className="p-3 text-center text-slate-400">Chưa có vụ nào xét xử xong với "Phiên toà rút kinh nghiệm".</td></tr>}
+                {rkNam.length === 0 && <tr><td colSpan={3} className="p-3 text-center text-slate-400">Chưa có vụ nào xét xử xong với "Phiên toà rút kinh nghiệm".</td></tr>}
               </tbody>
             </table>
           </div>
