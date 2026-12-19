@@ -25363,8 +25363,10 @@ async function ktslAnDiemRutKN() {
     });
     return m;
   };
+  const tenLd = new Set(GOI_Y_LANH_DAO.map(t => bd(t)));
+  const ldXetXuList = list.filter(v => v.trangThai === "da_xet_xu" && tenLd.has(bd(v.ksvChinh)));
   return {
-    anDiemList, rutKNList,
+    anDiemList, rutKNList, ldXetXuList,
     anDiemTheoKy: gomTheoKy(anDiemList, "kyAnDiemId"),
     rutKNTheoKy: gomTheoKy(rutKNList, "kyHoanThanh"),
   };
@@ -25430,6 +25432,11 @@ function AnDiemRutKNPanel() {
   const tongBc = (ds) => ds.reduce((t, v) => t + (v.soBiCan || 0), 0);
   const adNam = kqAd ? locNam(kqAd.anDiemList, "kyAnDiemId") : [];
   const rkNam = kqAd ? locNam(kqAd.rutKNList, "kyHoanThanh") : [];
+  // Án lãnh đạo phòng xét xử (2026-12-19): vụ ĐÃ XÉT XỬ mà KSV chính là 1 người trong danh sách lãnh
+  // đạo phòng (GOI_Y_LANH_DAO) — tính vào kỳ xét xử xong, reset theo năm công tác như rút KN.
+  const ldNam = kqAd ? locNam(kqAd.ldXetXuList, "kyHoanThanh") : [];
+  const ldMap = useMemo(() => gomKy(ldNam, "kyHoanThanh"), [kqAd, nam, namCuaKy]);
+  const [moKyLd, setMoKyLd] = useState(null);
   const adMap = useMemo(() => gomKy(adNam, "kyAnDiemId"), [kqAd, nam, namCuaKy]);
   const rkMap = useMemo(() => gomKy(rkNam, "kyHoanThanh"), [kqAd, nam, namCuaKy]);
 
@@ -25525,6 +25532,35 @@ function AnDiemRutKNPanel() {
                   </React.Fragment>
                 ))}
                 {rkNam.length === 0 && <tr><td colSpan={3} className="p-3 text-center text-slate-400">Chưa có vụ nào xét xử xong với "Phiên toà rút kinh nghiệm".</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div>
+          <div className="font-semibold text-sm mb-2">Án lãnh đạo phòng xét xử — theo kỳ xét xử xong ({ldNam.length} vụ / {tongBc(ldNam)} bị can)</div>
+          <div className="overflow-auto max-h-[480px] border border-slate-200 rounded-lg">
+            <table className="w-full text-sm">
+              <thead className="bg-slate-50 sticky top-0"><tr><th className="p-2 text-left">Kỳ</th><th className="p-2">Số vụ</th><th className="p-2">Số bị can</th></tr></thead>
+              <tbody>
+                {dsKyHienThi(ldMap).map(([id, ds]) => (
+                  <React.Fragment key={id || "none"}>
+                    <tr className="border-t border-slate-100">
+                      <td className="p-2">
+                        <button onClick={() => setMoKyLd(moKyLd === id ? null : id)} className="text-indigo-600 hover:underline">
+                          {id ? (kyTen[id] || "(kỳ đã xoá)") : "(chưa gán kỳ)"}
+                        </button>
+                      </td>
+                      <td className="p-2 text-center font-semibold">{ds.length}</td>
+                      <td className="p-2 text-center text-slate-600">{tongBc(ds)}</td>
+                    </tr>
+                    {moKyLd === id && (
+                      <tr><td colSpan={3} className="p-2 bg-slate-50">
+                        <KtslBangDong dong={ds.map(v => ({ maVuAn: v.id, vu: v, chiTiet: `${v.ksvChinh || ""} — ${fmtDate(v.ngayQuyetDinh)}` }))} kyTen={kyTen} onMoVu={onMoVu} onSuaKy={onSuaKy} />
+                      </td></tr>
+                    )}
+                  </React.Fragment>
+                ))}
+                {ldNam.length === 0 && <tr><td colSpan={3} className="p-3 text-center text-slate-400">Chưa có vụ nào do lãnh đạo phòng xét xử.</td></tr>}
               </tbody>
             </table>
           </div>
