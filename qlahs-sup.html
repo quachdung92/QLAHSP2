@@ -8263,9 +8263,11 @@ function DanhSachPanel({ selectedId, onSelect, cheDoChonBia, chonBia, onToggleCh
     return [...new Set([...tuCanBo, ...tuDuLieu])].sort();
   }, [dsCanBo, nguonDanhSach]);
 
-  const filtered = useMemo(() => nguonDanhSach.filter(v => {
+  // boQuaGd=true: bỏ điều kiện Giai đoạn — dùng để đếm số vụ/bị can của TỪNG giai đoạn theo các bộ
+  // lọc còn lại (hiện trên nút lọc Giai đoạn, đổi theo KSV/Nguồn/Hồ sơ/tìm kiếm đang chọn).
+  const khopLoc = (v, boQuaGd) => {
     if (chiDangGiaiQuyet && v.trangThai !== "dang_giai_quyet") return false;
-    if (giaiDoan !== "tat_ca" && v.coQuanThuLy !== giaiDoan) return false;
+    if (!boQuaGd && giaiDoan !== "tat_ca" && v.coQuanThuLy !== giaiDoan) return false;
     if (ksv !== "tat_ca" && !(v.ksvChinh || "").toLowerCase().includes(ksv.trim().toLowerCase())) return false;
     if (nguon !== "tat_ca" && (v.nguon || "an_khoi_to_moi") !== nguon) return false;
     if (locHoSo === "chua_co" && v.coHoSo !== false) return false;
@@ -8288,7 +8290,22 @@ function DanhSachPanel({ selectedId, onSelect, cheDoChonBia, chonBia, onToggleCh
       if (!hit) return false;
     }
     return true;
-  }), [nguonDanhSach, chiDangGiaiQuyet, giaiDoan, ksv, nguon, locHoSo, tuKhoa, bicanTimKiemTheoVu]);
+  };
+  const filtered = useMemo(() => nguonDanhSach.filter(v => khopLoc(v, false)),
+    [nguonDanhSach, chiDangGiaiQuyet, giaiDoan, ksv, nguon, locHoSo, tuKhoa, bicanTimKiemTheoVu]);
+  // Số vụ / số bị can theo từng giai đoạn (đã áp các bộ lọc khác) + tổng đang hiện.
+  const demTheoGd = useMemo(() => {
+    const r = { tat_ca: { vu: 0, bc: 0 } };
+    ["dieu_tra", "truy_to", "xet_xu"].forEach(g => { r[g] = { vu: 0, bc: 0 }; });
+    nguonDanhSach.forEach(v => {
+      if (!khopLoc(v, true)) return;
+      const bc = v.soBiCan || 0;
+      r.tat_ca.vu++; r.tat_ca.bc += bc;
+      if (r[v.coQuanThuLy]) { r[v.coQuanThuLy].vu++; r[v.coQuanThuLy].bc += bc; }
+    });
+    return r;
+  }, [nguonDanhSach, chiDangGiaiQuyet, ksv, nguon, locHoSo, tuKhoa, bicanTimKiemTheoVu]);
+  const tongBiCanDangHien = useMemo(() => filtered.reduce((t, v) => t + (v.soBiCan || 0), 0), [filtered]);
 
   // Sắp xếp theo cột (bấm tiêu đề) — chỉ áp dụng cho cột có giá trị so sánh rõ ràng
   // (mã vụ/ngày). Không sort theo "Kỳ mới"/"Kỳ giải quyết" vì đó là chuỗi hiển thị dạng
@@ -8376,12 +8393,16 @@ function DanhSachPanel({ selectedId, onSelect, cheDoChonBia, chonBia, onToggleCh
             <ChonCotHienThi cotAn={cotAn} onDoi={toggleCot} />
           </div>
         </div>
+        <div className="text-xs text-slate-600">
+          Đang hiện: <b className="text-slate-800">{sorted.length} vụ</b> / <b className="text-slate-800">{tongBiCanDangHien} bị can</b>
+        </div>
         {hienLoc && <>
         <div className="flex gap-1">
           {[["tat_ca", "Tất cả"], ["dieu_tra", "Điều tra"], ["truy_to", "Truy tố"], ["xet_xu", "Xét xử"]].map(([v, l]) => (
             <button key={v} onClick={() => setGiaiDoan(v)}
                     className={`flex-1 text-xs rounded-lg py-1.5 font-medium ${giaiDoan === v ? "bg-indigo-600 text-white" : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-100"}`}>
               {l}
+              <div className={`text-[10px] font-normal ${giaiDoan === v ? "text-indigo-100" : "text-slate-400"}`}>{demTheoGd[v].vu} vụ/{demTheoGd[v].bc} BC</div>
             </button>
           ))}
         </div>
@@ -8597,7 +8618,7 @@ function DanhSachPanel({ selectedId, onSelect, cheDoChonBia, chonBia, onToggleCh
       </div>
       <div className="px-3 py-2 border-t border-slate-100 text-xs text-slate-400 bg-slate-50/60 flex items-center justify-between gap-3">
         <span>
-          {sorted.length} / {nguonDanhSach.length} vụ án
+          {sorted.length} / {nguonDanhSach.length} vụ án — {tongBiCanDangHien} bị can
           {dangTaiTimDayDu && " — đang tải toàn bộ dữ liệu để lọc/tìm kiếm cho đủ..."}
           {dangTaiTimBiCan && " — đang tìm theo tên bị can..."}
         </span>
