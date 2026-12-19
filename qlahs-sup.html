@@ -727,6 +727,15 @@ function khopSoQdKtva(v, tuKhoaGoc) {
   return (v.soQdKtva || "").toLowerCase().includes(tk.toLowerCase());
 }
 
+// Khớp tìm kiếm theo MÃ VỤ ÁN (cả mã ngành cấp `maNganhCap` lẫn mã nội sinh `maNoiSinh`, không phân biệt
+// dấu/hoa thường) HOẶC Số/Ngày QĐ KTVA. Dùng cho mọi ô tìm vụ án để gõ mã ngành là ra, bất kể ô đó
+// đang so khớp thêm trường nào khác (hienThiMa chỉ trả về 1 trong 2 mã nên không đủ).
+function khopMaVaQd(v, tuKhoaGoc) {
+  const k = bd((tuKhoaGoc || "").trim());
+  if (k && (bd(v.maNganhCap).includes(k) || bd(v.maNoiSinh).includes(k))) return true;
+  return khopSoQdKtva(v, tuKhoaGoc);
+}
+
 function fromInputDate(s) {
   if (!s) return null;
   const [y, m, dd] = s.split("-").map(Number);
@@ -1238,7 +1247,7 @@ function Badge({ mau, children }) {
 function GoiYTimKtva() {
   return (
     <div className="text-[11px] text-slate-400 italic px-0.5">
-      Gõ "KTVA &lt;số&gt;" để tìm theo Số QĐ KTVA — VD: KTVA 35 hoặc KTVA 35/26.11.2026
+      Tìm được theo mã vụ án ngành cấp / mã nội bộ. Gõ "KTVA &lt;số&gt;" để tìm theo Số QĐ KTVA — VD: KTVA 35 hoặc KTVA 35/26.11.2026
     </div>
   );
 }
@@ -5698,7 +5707,7 @@ function NhapVuModal({ vuAn, onDong, onXong }) {
     const k = bd(tuKhoa.trim());
     const list = dsUngVien
       .filter(v => v.id !== vuAn.id && (v.trangThai === "dang_giai_quyet" || v.trangThai === "tam_dinh_chi") && !v.daXoa)
-      .filter(v => bd(hienThiMa(v)).includes(k) || bd(v.tenVu).includes(k) || khopSoQdKtva(v, k))
+      .filter(v => bd(hienThiMa(v)).includes(k) || bd(v.tenVu).includes(k) || khopMaVaQd(v, k))
       .slice(0, 10);
     setKetQua(list);
   }, [tuKhoa, dsUngVien, vuAn.id]);
@@ -8271,7 +8280,7 @@ function DanhSachPanel({ selectedId, onSelect, cheDoChonBia, chonBia, onToggleCh
         || bd(v.maNoiSinh).includes(k)
         || bd(v.tenVu).includes(k)
         || bd(v.dieuLuat).includes(k)
-        || khopSoQdKtva(v, k)
+        || khopMaVaQd(v, k)
         || bd(v.soThuLy).includes(k)
         || bd(v.lanhDaoPhuTrach).includes(k)
         || bd(v.biCanDaiDien).includes(k)
@@ -17339,6 +17348,27 @@ function timKyTruoc(ky, listBaoCaoDesc) {
   return (idx >= 0 && idx + 1 < listBaoCaoDesc.length) ? listBaoCaoDesc[idx + 1] : null;
 }
 
+// ── Năm công tác của kỳ báo cáo (2026-12-19) ───────────────────────────────────────────────
+// Không chốt cứng theo ngày. Ưu tiên: (1) người dùng đã chọn tay (`ky.namCongTac`, Cài đặt → Năm công
+// tác); (2) nhận diện theo TÊN kỳ — "1/2027", "01/2027", "Tháng 1/2027", "T1-2027"... → năm ghi trong
+// tên (kỳ 1/2027 là kỳ đầu của năm 2027, dù ngày chốt/bắt đầu rơi vào cuối tháng trước); (3) tên không
+// nhận diện được → đoán theo ngày bắt đầu + 15 ngày (kỳ bắt đầu 26/12 vẫn là kỳ của tháng sau).
+// Kỳ lưu trữ án cũ không thuộc năm nào. Trả { nam, nguon: "tay"|"ten"|"ngay"|null, thang }.
+function suyNamCongTac(ky) {
+  if (!ky || ky.loai === "luu_tru" || ky.trangThai === "luu_tru") return { nam: null, nguon: null, thang: null };
+  const m = String(ky.tenKy || "").match(/(?:^|\D)(\d{1,2})\s*[\/\-.]\s*(\d{4})(?!\d)/);
+  const thangTen = m && Number(m[1]) >= 1 && Number(m[1]) <= 12 ? Number(m[1]) : null;
+  const namTen = m && thangTen ? Number(m[2]) : null;
+  if (ky.namCongTac) return { nam: Number(ky.namCongTac), nguon: "tay", thang: thangTen };
+  if (namTen) return { nam: namTen, nguon: "ten", thang: thangTen };
+  const d = ky.ngayBatDau ? (ky.ngayBatDau.toDate ? ky.ngayBatDau.toDate() : new Date(ky.ngayBatDau)) : null;
+  if (d && !isNaN(d)) {
+    const g = new Date(d.getTime() + 15 * 86400000);
+    return { nam: g.getFullYear(), nguon: "ngay", thang: g.getMonth() + 1 };
+  }
+  return { nam: null, nguon: null, thang: null };
+}
+
 function KyBaoCaoModule() {
   // Dùng chung cache "kybaocao:desc" với DanhSachPanel/AnDaGiaiQuyetModule/NhatKyModule — vẫn giữ
   // nguyên orderBy("ngayBatDau","desc") do Firestore trả về (không tự sort lại phía client) vì
@@ -17355,6 +17385,7 @@ function KyBaoCaoModule() {
   const [kyDangXem, setKyDangXem] = useState(null);
   const [kyChonTongHop, setKyChonTongHop] = useState(new Set());
   const [hienTongHop, setHienTongHop] = useState(false);
+  const [namLoc, setNamLoc] = useState("tat_ca");
   const [sapXepDesc, setSapXepDesc] = useState(
     () => localStorage.getItem("qlva_ky_sapxep") !== "asc"
   );
@@ -17397,6 +17428,17 @@ function KyBaoCaoModule() {
                   className="bg-white border border-slate-300 hover:bg-slate-50 text-slate-600 rounded-lg px-3 py-2 text-xs font-medium">
             {sapXepDesc ? "↓ Mới nhất trên" : "↑ Cũ nhất trên"}
           </button>
+          <select value="" onChange={e => {
+                    const nam = Number(e.target.value);
+                    if (!nam) return;
+                    setKyChonTongHop(new Set(list.filter(k => k.loai !== "luu_tru" && suyNamCongTac(k).nam === nam).map(k => k.id)));
+                  }}
+                  title="Tích sẵn mọi kỳ thuộc 1 năm công tác (đổi năm của từng kỳ ở Cài đặt → Năm công tác)"
+                  className="bg-white border border-slate-300 rounded-lg px-2 py-2 text-xs font-medium text-slate-600">
+            <option value="">Chọn cả năm công tác…</option>
+            {[...new Set(list.filter(k => k.loai !== "luu_tru").map(k => suyNamCongTac(k).nam).filter(Boolean))].sort((a, b) => b - a)
+              .map(n => <option key={n} value={n}>Năm {n}</option>)}
+          </select>
           <button onClick={() => setHienTongHop(true)} disabled={kyChonTongHop.size === 0}
                   className="bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-50">
             Xem báo cáo tổng hợp{kyChonTongHop.size > 0 ? ` (${kyChonTongHop.size} kỳ)` : ""}
@@ -17413,7 +17455,8 @@ function KyBaoCaoModule() {
         // listHienThi là bản đảo chiều tuỳ theo toggle sapXepDesc để render bảng.
         const listBaoCao = list.filter(k => k.loai !== "luu_tru");
         const listLuuTru = list.filter(k => k.loai === "luu_tru");
-        const listHienThi = sapXepDesc ? listBaoCao : [...listBaoCao].reverse();
+        const listHienThi0 = sapXepDesc ? listBaoCao : [...listBaoCao].reverse();
+        const listHienThi = namLoc === "tat_ca" ? listHienThi0 : listHienThi0.filter(k => String(suyNamCongTac(k).nam) === namLoc);
 
         const BangKy = ({ kyList, isLuuTru }) => (
           <div className={`bg-white border rounded-xl overflow-hidden mb-3 ${isLuuTru ? "border-amber-200" : "border-slate-200"}`}>
@@ -17427,6 +17470,7 @@ function KyBaoCaoModule() {
                 <tr>
                   {!isLuuTru && <th className="text-left p-3" title="Tích để chọn nhiều kỳ xem báo cáo tổng hợp"></th>}
                   <th className="text-left p-3">Tên kỳ</th>
+                  {!isLuuTru && <th className="text-left p-3">Năm CT</th>}
                   <th className="text-left p-3">Ngày bắt đầu</th>
                   {!isLuuTru && <th className="text-left p-3">Ngày chốt</th>}
                   {!isLuuTru && <th className="text-left p-3">Trạng thái</th>}
@@ -17443,6 +17487,7 @@ function KyBaoCaoModule() {
                       </td>
                     )}
                     <td className="p-3 font-medium">{ky.tenKy}</td>
+                    {!isLuuTru && <td className="p-3 text-slate-600">{suyNamCongTac(ky).nam || "—"}</td>}
                     <td className="p-3">{fmtDate(ky.ngayBatDau) || "—"}</td>
                     {!isLuuTru && <td className="p-3">{fmtDate(ky.ngayChot)}</td>}
                     {!isLuuTru && (
@@ -17476,6 +17521,17 @@ function KyBaoCaoModule() {
                 <span className="font-bold">Lưu ý thứ tự:</span>
                 Đang hiển thị cũ nhất trên — chuỗi liên tục "tồn cuối kỳ = tồn đầu kỳ kỳ sau"
                 đọc theo chiều <strong>từ dưới lên</strong>. Bấm "Mới nhất trên" để đọc từ trên xuống tự nhiên hơn.
+              </div>
+            )}
+            {listBaoCao.length > 0 && (
+              <div className="flex items-center gap-1 mb-2 flex-wrap">
+                <span className="text-xs text-slate-500 mr-1">Năm công tác:</span>
+                {["tat_ca", ...[...new Set(listBaoCao.map(k => suyNamCongTac(k).nam).filter(Boolean))].sort((a, b) => b - a).map(String)].map(n => (
+                  <button key={n} onClick={() => setNamLoc(n)}
+                          className={`px-2.5 py-1 text-xs rounded-md border ${namLoc === n ? "bg-indigo-600 text-white border-indigo-600" : "bg-white text-slate-600 border-slate-300 hover:bg-slate-50"}`}>
+                    {n === "tat_ca" ? "Tất cả" : n}
+                  </button>
+                ))}
               </div>
             )}
             {listBaoCao.length > 0 && <BangKy kyList={listHienThi} isLuuTru={false} />}
@@ -18143,7 +18199,7 @@ function AnDaGiaiQuyetModule() {
         || bd(v.ksvChinh).includes(k)
         || (v.ksvHoTro || []).some(t => bd(t).includes(k))
         || bd(v.ghiChu).includes(k)
-        || khopSoQdKtva(v, k)
+        || khopMaVaQd(v, k)
       );
     }
     return rows;
@@ -19214,7 +19270,7 @@ function GiaoNhanHoSoModule({ currentUser }) {
     || bd(v.tenVu).includes(k)
     || bd(v.dieuLuat).includes(k)
     || bd(v.ksvChinh).includes(k)
-    || khopSoQdKtva(v, k);
+    || khopMaVaQd(v, k);
 
   // Nguồn vụ để tìm — theo phạm vi đang chọn (đang / đã / cả 2 giải quyết). `null` = chưa nạp xong.
   const nguonTim = useMemo(() => {
@@ -20027,7 +20083,7 @@ function ManChuanBiDanhSach({ onXemTruoc }) {
         bd(v.tenVu).includes(k) ||
         bd(hienThiMa(v)).includes(k) ||
         bd(v.ksvChinh).includes(k) ||
-        khopSoQdKtva(v, k)
+        khopMaVaQd(v, k)
       )) return false;
       return true;
     });
@@ -20055,7 +20111,7 @@ function ManChuanBiDanhSach({ onXemTruoc }) {
     const ketQua = docs.filter(v =>
       !v.daXoa && ["tam_dinh_chi", "dinh_chi", "da_xet_xu"].includes(v.trangThai) && !idsHienCo.has(v.id)
       && (bd(v.tenVu).includes(k) || bd(hienThiMa(v)).includes(k)
-          || bd(v.ksvChinh).includes(k) || khopSoQdKtva(v, k))
+          || bd(v.ksvChinh).includes(k) || khopMaVaQd(v, k))
     ).slice(0, 15);
     setKetQuaThemVu(ketQua);
   };
@@ -20700,7 +20756,7 @@ function ManSuaLaiDanhSachDaChot({ dot, dsHoSo, onXemTruoc, onHuy }) {
     if (!k) return ungVien;
     return ungVien.filter(v =>
       bd(v.tenVu).includes(k) || bd(v.ksvChinh).includes(k)
-      || khopSoQdKtva(v, k)
+      || khopMaVaQd(v, k)
     );
   }, [ungVien, tuKhoaLoc]);
 
@@ -20715,7 +20771,7 @@ function ManSuaLaiDanhSachDaChot({ dot, dsHoSo, onXemTruoc, onHuy }) {
     const ketQua = docs.filter(v =>
       !v.daXoa && ["tam_dinh_chi", "dinh_chi", "da_xet_xu"].includes(v.trangThai) && !idsHienCo.has(v.id)
       && (bd(v.tenVu).includes(k) || bd(hienThiMa(v)).includes(k)
-          || bd(v.ksvChinh).includes(k) || khopSoQdKtva(v, k))
+          || bd(v.ksvChinh).includes(k) || khopMaVaQd(v, k))
     ).slice(0, 15);
     setKetQuaThemVu(ketQua);
   };
@@ -21098,7 +21154,7 @@ function ManSoLuuTru({ dot, dsHoSo }) {
     const idsDaCo = new Set(dsHoSo.map(h => h.maVuAn));
     const ketQua = docs.filter(v =>
       !v.daXoa && ["tam_dinh_chi", "dinh_chi", "da_xet_xu"].includes(v.trangThai) && !idsDaCo.has(v.id)
-      && (bd(v.tenVu).includes(k) || bd(hienThiMa(v)).includes(k) || bd(v.ksvChinh).includes(k) || khopSoQdKtva(v, k))
+      && (bd(v.tenVu).includes(k) || bd(hienThiMa(v)).includes(k) || bd(v.ksvChinh).includes(k) || khopMaVaQd(v, k))
     ).slice(0, 15);
     setKetQuaChen(ketQua);
   };
@@ -24098,7 +24154,7 @@ function BangExcelModule() {
       bd(hienThiMa(v)).includes(k) ||
       bd(v.tenVu).includes(k) ||
       bd(v.ksvChinh).includes(k) ||
-      khopSoQdKtva(v, k)
+      khopMaVaQd(v, k)
     );
   }, [list, tuKhoa]);
 
@@ -24378,7 +24434,7 @@ function NhapVuChuyenDeModule() {
     try {
       let ds = (await db.collection("vuan").where("trangThai", "==", "dang_giai_quyet").get()).docs.map(d => ({ id: d.id, ...d.data() }));
       if (timCaDaGQ) ds = ds.concat(await dongBoColdCacheVuAnDaGiaiQuyet());
-      const khop = ds.filter(v => !v.daXoa && (bd(hienThiMa(v)).includes(k) || bd(v.tenVu).includes(k) || bd(v.ksvChinh).includes(k) || khopSoQdKtva(v, k)));
+      const khop = ds.filter(v => !v.daXoa && (bd(hienThiMa(v)).includes(k) || bd(v.tenVu).includes(k) || bd(v.ksvChinh).includes(k) || khopMaVaQd(v, k)));
       const them = {}; khop.forEach(v => { them[v.id] = v; });
       docsRef.current = { ...docsRef.current, ...them };
       setDocs(docsRef.current);
@@ -25639,12 +25695,115 @@ function KiemTraSoLieuModule() {
   );
 }
 
+// ====================================================================
+// CÀI ĐẶT → NĂM CÔNG TÁC (2026-12-19) — chọn kỳ báo cáo nào thuộc năm công tác nào.
+// Mặc định tự nhận diện qua tên kỳ (xem suyNamCongTac); chọn tay ghi vào kybaocao.namCongTac
+// (cột cần migration supabase/add_nam_cong_tac_2026-12-19.sql).
+// ====================================================================
+function NamCongTacModule() {
+  const list = useCollectionCache("kybaocao:desc", () => db.collection("kybaocao").orderBy("ngayBatDau", "desc"));
+  const [dangLuu, setDangLuu] = useState(null);
+  const dsKy = list.filter(k => k.loai !== "luu_tru");
+  const namHienCo = [...new Set(dsKy.map(k => suyNamCongTac(k).nam).filter(Boolean))];
+  const namMax = namHienCo.length ? Math.max(...namHienCo) : new Date().getFullYear();
+  const namMin = namHienCo.length ? Math.min(...namHienCo) : namMax;
+  const dsNam = []; for (let n = namMax + 1; n >= namMin - 1; n--) dsNam.push(n);
+
+  const doiNam = async (ky, giaTri) => {
+    setDangLuu(ky.id);
+    try {
+      await db.collection("kybaocao").doc(ky.id).update({ namCongTac: giaTri ? String(giaTri) : null });
+    } catch (err) {
+      console.error(err);
+      addToast("Không lưu được: " + err.message + " (đã chạy migration add_nam_cong_tac chưa?)", "error");
+    }
+    setDangLuu(null);
+  };
+
+  // Tổng hợp theo năm + cảnh báo
+  const theoNam = {};
+  dsKy.forEach(k => {
+    const r = suyNamCongTac(k);
+    if (!r.nam) return;
+    (theoNam[r.nam] = theoNam[r.nam] || []).push({ ky: k, ...r });
+  });
+  const canhBao = [];
+  Object.keys(theoNam).forEach(n => {
+    const thang = theoNam[n].map(x => x.thang).filter(Boolean);
+    const trung = thang.filter((t, i) => thang.indexOf(t) !== i);
+    if (trung.length) canhBao.push(`Năm ${n} có tháng bị trùng: ${[...new Set(trung)].join(", ")} — kiểm tra lại cột "Năm áp dụng".`);
+    if (theoNam[n].length > 12) canhBao.push(`Năm ${n} có ${theoNam[n].length} kỳ (nhiều hơn 12).`);
+  });
+  dsKy.filter(k => suyNamCongTac(k).nguon === "ngay").forEach(k =>
+    canhBao.push(`Kỳ "${k.tenKy}" không nhận diện được từ tên — đang đoán theo ngày bắt đầu, nên chọn năm tay.`));
+  dsKy.filter(k => !suyNamCongTac(k).nam).forEach(k =>
+    canhBao.push(`Kỳ "${k.tenKy}" chưa xác định được năm.`));
+
+  return (
+    <div className="max-w-4xl">
+      <h3 className="text-base font-semibold mb-1">Năm công tác của kỳ báo cáo</h3>
+      <p className="text-sm text-slate-500 mb-4">
+        Hệ thống tự nhận diện qua tên kỳ: kỳ <b>1/2027</b> là kỳ đầu tiên của năm công tác <b>2027</b> (dù ngày chốt kỳ trước rơi vào tháng nào cũng không ảnh hưởng).
+        Chỉ cần chọn tay khi tên kỳ đặt khác thường hoặc muốn xếp 1 kỳ vào năm khác. Tồn đầu năm tự lấy từ tồn cuối kỳ cuối của năm trước, không cần kết chuyển.
+      </p>
+      {canhBao.length > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 mb-4 text-xs text-amber-800 space-y-1">
+          {canhBao.map((c, i) => <div key={i}>⚠ {c}</div>)}
+        </div>
+      )}
+      <div className="flex gap-2 flex-wrap mb-4">
+        {Object.keys(theoNam).sort((a, b) => b - a).map(n => (
+          <div key={n} className="bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm">
+            <div className="font-semibold">Năm {n}</div>
+            <div className="text-xs text-slate-500">{theoNam[n].length} kỳ</div>
+          </div>
+        ))}
+      </div>
+      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <table className="w-full text-sm">
+          <thead className="bg-slate-50 text-slate-500 text-xs">
+            <tr>
+              <th className="text-left p-3">Tên kỳ</th>
+              <th className="text-left p-3">Ngày bắt đầu</th>
+              <th className="text-left p-3">Tự nhận diện</th>
+              <th className="text-left p-3">Năm áp dụng</th>
+            </tr>
+          </thead>
+          <tbody>
+            {dsKy.map((ky, i) => {
+              const r = suyNamCongTac({ ...ky, namCongTac: null });
+              return (
+                <tr key={ky.id} className={`border-t border-slate-100 ${i % 2 ? "bg-slate-50/70" : "bg-white"}`}>
+                  <td className="p-3 font-medium">{ky.tenKy}</td>
+                  <td className="p-3">{fmtDate(ky.ngayBatDau) || "—"}</td>
+                  <td className="p-3 text-xs text-slate-500">
+                    {r.nam ? `${r.nam} (${r.nguon === "ten" ? "theo tên kỳ" : "đoán theo ngày"})` : "—"}
+                  </td>
+                  <td className="p-3">
+                    <select value={ky.namCongTac || ""} disabled={dangLuu === ky.id}
+                            onChange={e => doiNam(ky, e.target.value)}
+                            className="border border-slate-300 rounded-md px-2 py-1 text-sm">
+                      <option value="">Tự động{r.nam ? ` (${r.nam})` : ""}</option>
+                      {dsNam.map(n => <option key={n} value={n}>{n}</option>)}
+                    </select>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 function CaiDatModule() {
   const [subTab, setSubTab] = useState("chung");
   const tabs = [
     { id: "chung",     label: "Cài đặt chung"      },
     { id: "log",       label: "Nhật ký thao tác"  },
     { id: "canbo",     label: "Cán bộ"             },
+    { id: "namct",     label: "Năm công tác"       },
     { id: "danhmuc",   label: "Danh mục tội danh"  },
     { id: "import",    label: "Import Excel"        },
     { id: "thungrac",  label: "Thùng rác"           },
@@ -25674,6 +25833,7 @@ function CaiDatModule() {
           {subTab === "chung"    && <CaiDatChungModule />}
           {subTab === "log"      && <NhatKyModule />}
           {subTab === "canbo"    && <CanBoModule />}
+          {subTab === "namct"    && <NamCongTacModule />}
           {subTab === "danhmuc"  && <DanhMucToiDanhModule />}
           {subTab === "import"   && <ImportExcelModule />}
           {subTab === "thungrac" && <ThungRacModule />}
