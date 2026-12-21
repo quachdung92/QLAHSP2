@@ -25953,7 +25953,8 @@ function DoiChieuQlahsModule() {
   const [kq, setKq] = useState(null);
   const [nhom, setNhom] = useState("bosung");
   const [tuKhoa, setTuKhoa] = useState("");
-  const [locTT, setLocTT] = useState("");
+  const [locTT, setLocTT] = useState(new Set()); // nhiều trạng thái cùng lúc (rỗng = tất cả)
+  const [moLocTT, setMoLocTT] = useState(false);
   const [chon, setChon] = useState(new Set()); // id vụ được tick ở nhóm "Bổ sung mã được"
   const [tenFile, setTenFile] = useState("");
 
@@ -26064,9 +26065,9 @@ function DoiChieuQlahsModule() {
   const dsTT = [...new Set(dsGoc.flatMap(r => [r.trangThaiQlahs, r.ttPm]).filter(Boolean))].sort();
   const kw = bd(tuKhoa.trim());
   const ds = dsGoc.filter(r =>
-    (!locTT || r.trangThaiQlahs === locTT || r.ttPm === locTT) &&
+    (!locTT.size || locTT.has(r.trangThaiQlahs) || locTT.has(r.ttPm)) &&
     (!kw || bd(Object.values(r).join(" ")).includes(kw)));
-  const doiNhom = (k) => { setNhom(k); setLocTT(""); };
+  const doiNhom = (k) => { setNhom(k); setLocTT(new Set()); setMoLocTT(false); };
   const tickTatCa = (b) => setChon(c => { const m = new Set(c); ds.forEach(r => b ? m.add(r.id) : m.delete(r.id)); return m; });
   return (
     <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
@@ -26104,10 +26105,23 @@ function DoiChieuQlahsModule() {
           <div className="flex flex-wrap gap-2 items-center">
             <input value={tuKhoa} onChange={e => setTuKhoa(e.target.value)} placeholder="Tìm mã, tên vụ, KSV, số QĐ..."
               className="border border-slate-300 rounded px-2 py-1.5 text-sm w-72" />
-            <select value={locTT} onChange={e => setLocTT(e.target.value)} className="border border-slate-300 rounded px-2 py-1.5 text-sm">
-              <option value="">Tất cả trạng thái</option>
-              {dsTT.map(t => <option key={t} value={t}>{t}</option>)}
-            </select>
+            <div className="relative">
+              <button onClick={() => setMoLocTT(o => !o)} className="border border-slate-300 rounded px-2 py-1.5 text-sm bg-white hover:bg-slate-50">
+                {locTT.size ? `Trạng thái (${locTT.size} đã chọn)` : "Tất cả trạng thái"} ▾
+              </button>
+              {moLocTT && (<>
+                <div className="fixed inset-0 z-10" onClick={() => setMoLocTT(false)} />
+                <div className="absolute z-20 mt-1 w-80 max-h-72 overflow-auto bg-white border border-slate-300 rounded shadow-lg p-2 text-sm">
+                  <button onClick={() => setLocTT(new Set())} className="text-xs text-indigo-600 mb-1">Bỏ chọn hết (hiện tất cả)</button>
+                  {dsTT.map(t => (
+                    <label key={t} className="flex items-center gap-2 py-0.5 cursor-pointer">
+                      <input type="checkbox" checked={locTT.has(t)} onChange={() => setLocTT(c => { const m = new Set(c); m.has(t) ? m.delete(t) : m.add(t); return m; })} />
+                      <span>{t}</span>
+                    </label>
+                  ))}
+                </div>
+              </>)}
+            </div>
             {nhom === "bosung" && (<>
               <button onClick={() => tickTatCa(true)} className="px-2 py-1.5 text-sm rounded border border-slate-300 hover:bg-slate-50">☑ Chọn tất cả (đang hiện)</button>
               <button onClick={() => tickTatCa(false)} className="px-2 py-1.5 text-sm rounded border border-slate-300 hover:bg-slate-50">☐ Bỏ chọn tất cả (đang hiện)</button>
