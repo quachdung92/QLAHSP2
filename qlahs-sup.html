@@ -24361,6 +24361,11 @@ function BangExcelModule() {
 function NhapVuChuyenDeModule() {
   const [tab, setTab] = useState("chuyende");
   const [soThang, setSoThang] = useState(12);
+  // Cách tính "trong khoảng": "ky" = theo KỲ BÁO CÁO của sự kiện nhập (mặc định — khớp số liệu báo
+  // cáo, không bị lọt vụ có ngày quyết định nhập cũ nhưng tính vào kỳ hiện hành); "ngay" = theo ngày
+  // quyết định nhập (cách cũ). kyChon rỗng = mọi kỳ thật trong N tháng gần đây.
+  const [cheDo, setCheDo] = useState("ky");
+  const [kyChon, setKyChon] = useState("");
   const [nguong, setNguong] = useState(5);
   const [dangTai, setDangTai] = useState(true);
   const [loi, setLoi] = useState("");
@@ -24416,7 +24421,18 @@ function NhapVuChuyenDeModule() {
   }, []);
   const msCua = x => { const d = x?.toDate?.() ?? (x ? new Date(x) : null); return d && !isNaN(d) ? d.getTime() : 0; };
   const mocMs = useMemo(() => { const m = new Date(); m.setMonth(m.getMonth() - soThang); return m.getTime(); }, [soThang]);
-  const trongKy = e => msCua(e.ngaySuKien || e.thoiDiemGhi) >= mocMs;
+  const kyNgayBd = useMemo(() => {
+    const m = new Map();
+    danhSachKy.forEach(k => m.set(k.id, msCua(k.ngayBatDau)));
+    return m;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [danhSachKy]);
+  const trongKy = e => {
+    if (cheDo === "ngay") return msCua(e.ngaySuKien || e.thoiDiemGhi) >= mocMs;
+    if (kyChon) return e.kyThongKe === kyChon;
+    const bd0 = kyNgayBd.get(e.kyThongKe);
+    return bd0 ? bd0 >= mocMs : msCua(e.ngaySuKien || e.thoiDiemGhi) >= mocMs;
+  };
   // Đồ thị từ TẤT CẢ sự kiện nhập (1 vụ chỉ nhập 1 lần — nếu trùng giữ sự kiện mới nhất)
   const { conCua, chaCua } = useMemo(() => {
     const con = {}, cha = {};
@@ -24446,14 +24462,14 @@ function NhapVuChuyenDeModule() {
     const roots = Object.keys(conCua).filter(id => !chaCua[id]);
     return roots.map(thongKe).filter(d => d.soTong > nguong).sort((a, b) => b.soTong - a.soTong);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conCua, chaCua, nguong, mocMs]);
+  }, [conCua, chaCua, nguong, mocMs, cheDo, kyChon, kyNgayBd]);
   // Nạp tên các vụ đích đang hiển thị
   const dsHienThi = useMemo(() => {
     if (ketQuaTim === null) return ketQua;
     const roots = [...new Set(ketQuaTim.map(goc))].filter(id => conCua[id]);
     return roots.map(thongKe).sort((a, b) => b.soTong - a.soTong);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ketQua, ketQuaTim, conCua, chaCua, mocMs]);
+  }, [ketQua, ketQuaTim, conCua, chaCua, mocMs, cheDo, kyChon, kyNgayBd]);
   useEffect(() => { napVu(dsHienThi.map(d => d.id)).catch(console.error); /* eslint-disable-next-line */ }, [dsHienThi]);
   const tenVu = id => { const v = docs[id]; return v ? `${hienThiMa(v)} — ${v.tenVu || "(chưa đặt tên)"}` : id; };
   const bamMoRong = async (id) => {
@@ -24592,7 +24608,18 @@ function NhapVuChuyenDeModule() {
         <h2 className="text-lg font-semibold">Chuyên đề nhập vụ</h2>
         <button onClick={() => setTab("chuyende")} className={"px-3 py-1 rounded text-sm " + (tab === "chuyende" ? "bg-indigo-600 text-white" : "bg-slate-100")}>Vụ đích vượt ngưỡng</button>
         <button onClick={() => setTab("ro")} className={"px-3 py-1 rounded text-sm " + (tab === "ro" ? "bg-indigo-600 text-white" : "bg-slate-100")}>Rổ chờ nhập ({roChoNhap.length})</button>
-        <label className="text-sm ml-4">Trong <input type="number" min="1" value={soThang} onChange={e => setSoThang(+e.target.value || 12)} className={oSo} /> tháng gần đây</label>
+        <label className="text-sm ml-4">Tính theo
+          <select value={cheDo} onChange={e => setCheDo(e.target.value)} className="border border-slate-300 rounded px-2 py-1 text-sm ml-1">
+            <option value="ky">Kỳ báo cáo</option><option value="ngay">Ngày nhập</option>
+          </select>
+        </label>
+        {cheDo === "ky" && (
+          <select value={kyChon} onChange={e => setKyChon(e.target.value)} className="border border-slate-300 rounded px-2 py-1 text-sm">
+            <option value="">Mọi kỳ trong khoảng tháng</option>
+            {danhSachKy.map(k => <option key={k.id} value={k.id}>{k.tenKy}{k.loai === "luu_tru" ? " [Lưu trữ]" : ""}</option>)}
+          </select>
+        )}
+        <label className="text-sm">Trong <input type="number" min="1" value={soThang} onChange={e => setSoThang(+e.target.value || 12)} className={oSo} /> tháng gần đây</label>
         <label className="text-sm">Ngưỡng &gt; <input type="number" min="0" value={nguong} onChange={e => setNguong(+e.target.value || 0)} className={oSo} /> vụ con</label>
         <button onClick={xuat} disabled={dangTai} className="ml-auto px-3 py-1.5 text-sm rounded bg-emerald-600 text-white disabled:opacity-50" title="Chỉ xuất các vụ đích vượt ngưỡng/trong khoảng tháng đang chọn (dùng để dò vụ nghi vấn)">⬇ Xuất Excel</button>
         <button onClick={xuatDayDu} disabled={dangTai || dangXuatDayDu} className="px-3 py-1.5 text-sm rounded bg-indigo-600 text-white disabled:opacity-50" title="Xuất TOÀN BỘ vụ đã Nhập vụ — không giới hạn ngưỡng/khoảng tháng, mỗi vụ đích 1 sheet riêng">
