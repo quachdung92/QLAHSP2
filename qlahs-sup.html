@@ -25898,6 +25898,188 @@ function NamCongTacModule() {
   );
 }
 
+// ====================================================================
+// ĐỐI CHIẾU VỚI QLAHS CỦA NGÀNH (2026-12-21) — tải file "QLAHS_DanhSach_....xlsx" (xuất từ
+// qlahs.vksndtc.gov.vn → Danh sách VAHS) lên, so với dữ liệu vụ án trong phần mềm. CHỈ ĐỌC, không ghi gì.
+// Khớp vụ theo Mã ngành cấp (maNganhCap = "Mã vụ án" của QLAHS); không có thì theo Số+Ngày QĐ KTVA.
+// Vụ Tạm đình chỉ (bên nào là TĐC cũng vậy) tách riêng ra 1 danh sách để làm sau.
+// ====================================================================
+function qlahsTrangThai(s) {
+  const t = bd(s);
+  const gd = t.startsWith("truy to") ? "truy_to" : t.startsWith("so tham") ? "xet_xu" : "dieu_tra";
+  let tt = "dang_giai_quyet";
+  if (/chuyen de nhap/.test(t)) tt = "da_nhap";
+  else if (/tam dinh chi/.test(t)) tt = "tam_dinh_chi";
+  else if (/dinh chi/.test(t)) tt = "dinh_chi";
+  else if (/chuyen giai quyet theo tham quyen/.test(t)) tt = "chuyen_di";
+  else if (/hoan thanh|sau xet xu/.test(t)) tt = "da_xet_xu";
+  return { gd, tt };
+}
+function qlahsNgay(s) { // "dd/mm/yyyy" → "dd/mm/yyyy" chuẩn hoá, sai định dạng → ""
+  const m = String(s || "").match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  return m ? `${m[1].padStart(2, "0")}/${m[2].padStart(2, "0")}/${m[3]}` : "";
+}
+
+function DoiChieuQlahsModule() {
+  const [state, setState] = useState("idle");
+  const [info, setInfo] = useState("");
+  const [kq, setKq] = useState(null);
+  const [nhom, setNhom] = useState("bosung");
+  const [tenFile, setTenFile] = useState("");
+
+  const chay = async (file) => {
+    setState("loading"); setInfo("Đang đọc file..."); setKq(null); setTenFile(file.name);
+    try {
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: "array" });
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "" });
+      if (!rows.length || !("Mã vụ án" in rows[0])) throw new Error('Không phải file danh sách QLAHS (thiếu cột "Mã vụ án").');
+      setInfo("Đang tải dữ liệu phần mềm...");
+      const [vuSnap, bcSnap] = await Promise.all([db.collection("vuan").get(), db.collection("bican").get()]);
+      const demBc = new Map();
+      bcSnap.docs.forEach(d => { const m = d.data().maVuAn; demBc.set(m, (demBc.get(m) || 0) + 1); });
+      const vus = vuSnap.docs.map(d => ({ id: d.id, ...d.data() })).filter(v => !v.daXoa);
+      const byMa = new Map(), byQd = new Map();
+      vus.forEach(v => {
+        if (v.maNganhCap) byMa.set(String(v.maNganhCap).trim().toUpperCase(), v);
+        if (v.soQdKtva) byQd.set(`${String(v.soQdKtva).trim()}|${fmtDate(v.ngayQdKtva)}`, v);
+      });
+      const daKhop = new Set();
+      const out = { lech: [], chiQlahs: [], chiPm: [], tdc: [], bosung: [], khop: 0 };
+      // Đếm trùng khoá Số+Ngày QĐ KTVA ở cả 2 phía — chỉ bổ sung mã khi khoá DUY NHẤT (xác định chính xác)
+      const demQdPm = new Map(), demQdQ = new Map(), demMaQ = new Map();
+      vus.forEach(v => { if (v.soQdKtva) { const k = `${String(v.soQdKtva).trim()}|${fmtDate(v.ngayQdKtva)}`; demQdPm.set(k, (demQdPm.get(k) || 0) + 1); } });
+      rows.forEach(r => { const k = `${String(r["Số QĐ khởi tố"]).trim()}|${qlahsNgay(r["Ngày ra QĐ khởi tố"])}`; demQdQ.set(k, (demQdQ.get(k) || 0) + 1); const m = String(r["Mã vụ án"]).trim().toUpperCase(); demMaQ.set(m, (demMaQ.get(m) || 0) + 1); });
+      rows.forEach((r, i) => {
+        const ma = String(r["Mã vụ án"]).trim();
+        const soQd = String(r["Số QĐ khởi tố"]).trim(), ngayQd = qlahsNgay(r["Ngày ra QĐ khởi tố"]);
+        let v = byMa.get(ma.toUpperCase()), cach = "Mã ngành cấp";
+        if (!v && soQd) { v = byQd.get(`${soQd}|${ngayQd}`); cach = "Số+Ngày QĐ KTVA"; }
+        const q = qlahsTrangThai(r["Trạng thái vụ án"]);
+        const base = { stt: r["TT"] || i + 1, ma, ten: r["Tên vụ án"], trangThaiQlahs: r["Trạng thái vụ án"], ksvQlahs: r["Cán bộ thụ lý"] };
+        if (!v) { (q.tt === "tam_dinh_chi" ? out.tdc : out.chiQlahs).push({ ...base, loai: q.tt === "tam_dinh_chi" ? "Chỉ có trên QLAHS" : "", soQd, ngayQd }); return; }
+        daKhop.add(v.id);
+        if (cach !== "Mã ngành cấp" && !v.maNganhCap && !/^VA_E99/i.test(ma) && /^VA_/i.test(ma)
+            && demQdPm.get(`${soQd}|${ngayQd}`) === 1 && demQdQ.get(`${soQd}|${ngayQd}`) === 1
+            && demMaQ.get(ma.toUpperCase()) === 1 && !byMa.has(ma.toUpperCase())) {
+          out.bosung.push({ ...base, id: v.id, maMoi: ma, maPm: hienThiMa(v), tenPm: v.tenVu, ttPm: NHAN_TRANG_THAI[v.trangThai] || v.trangThai, soQd, ngayQd });
+        }
+        if (q.tt === "tam_dinh_chi" || v.trangThai === "tam_dinh_chi") {
+          out.tdc.push({ ...base, loai: "Có ở cả 2", maPm: hienThiMa(v), tenPm: v.tenVu, ttPm: NHAN_TRANG_THAI[v.trangThai] || v.trangThai, ksvPm: v.ksvChinh });
+          return;
+        }
+        const lech = [];
+        if (q.tt !== v.trangThai) lech.push(`Trạng thái: QLAHS "${NHAN_TRANG_THAI[q.tt]}" ≠ PM "${NHAN_TRANG_THAI[v.trangThai] || v.trangThai}"`);
+        else if (q.tt === "dang_giai_quyet" && q.gd !== v.coQuanThuLy) lech.push(`Giai đoạn: QLAHS "${NHAN_GIAI_DOAN[q.gd]}" ≠ PM "${NHAN_GIAI_DOAN[v.coQuanThuLy] || v.coQuanThuLy}"`);
+        const nBc = r["Tổng bị can khởi tố"], nPm = demBc.get(v.id) || 0;
+        if (nBc !== "" && Number(nBc) !== nPm && q.tt !== "da_nhap") lech.push(`Số bị can: QLAHS ${nBc} ≠ PM ${nPm}`);
+        const ksvQ = bd(r["Cán bộ thụ lý"]), ksvP = bd(v.ksvChinh);
+        if (ksvQ && ksvP && !ksvQ.includes(ksvP) && !ksvP.includes(ksvQ)) lech.push(`KSV: QLAHS "${r["Cán bộ thụ lý"]}" ≠ PM "${v.ksvChinh}"`);
+        if (soQd && v.soQdKtva && soQd !== String(v.soQdKtva).trim()) lech.push(`Số QĐ KTVA: QLAHS ${soQd} ≠ PM ${v.soQdKtva}`);
+        if (ngayQd && v.ngayQdKtva && ngayQd !== fmtDate(v.ngayQdKtva)) lech.push(`Ngày QĐ KTVA: QLAHS ${ngayQd} ≠ PM ${fmtDate(v.ngayQdKtva)}`);
+        const stlQ = String(r["Số thụ lý"]).trim();
+        if (stlQ && v.soThuLy && stlQ !== String(v.soThuLy).trim()) lech.push(`Số thụ lý: QLAHS ${stlQ} ≠ PM ${v.soThuLy}`);
+        if (cach !== "Mã ngành cấp") lech.push("Chỉ khớp theo Số+Ngày QĐ KTVA (mã ngành cấp chưa điền/khác)");
+        if (lech.length) out.lech.push({ ...base, maPm: hienThiMa(v), tenPm: v.tenVu, ttPm: NHAN_TRANG_THAI[v.trangThai] || v.trangThai, ksvPm: v.ksvChinh, chiTiet: lech.join(" | ") });
+        else out.khop++;
+      });
+      vus.forEach(v => {
+        if (daKhop.has(v.id)) return;
+        const o = { ma: "", maPm: hienThiMa(v), tenPm: v.tenVu, ttPm: NHAN_TRANG_THAI[v.trangThai] || v.trangThai, ksvPm: v.ksvChinh, soQd: v.soQdKtva, ngayQd: fmtDate(v.ngayQdKtva) };
+        if (v.trangThai === "tam_dinh_chi") out.tdc.push({ ...o, loai: "Chỉ có trên phần mềm" }); else out.chiPm.push(o);
+      });
+      out.tongQlahs = rows.length; out.tongPm = vus.length;
+      setKq(out); setState("done"); setInfo("");
+    } catch (e) { setState("error"); setInfo(e.message || String(e)); }
+  };
+
+  const [dangGhi, setDangGhi] = useState(false);
+  const ghiMa = async () => {
+    const ds = kq.bosung;
+    if (!ds.length || !window.confirm(`Ghi Mã ngành cấp cho ${ds.length} vụ (khớp duy nhất theo Số+Ngày QĐ KTVA, vụ chưa có mã)?`)) return;
+    setDangGhi(true);
+    try {
+      const now = new Date(), nguoi = auth.currentUser?.email || "";
+      for (let i = 0; i < ds.length; i += 100) {
+        const batch = db.batch();
+        ds.slice(i, i + 100).forEach(r => batch.update(db.collection("vuan").doc(r.id), { maNganhCap: r.maMoi, ngayCapNhat: now, nguoiCapNhatCuoi: nguoi }));
+        await batch.commit();
+      }
+      setKq({ ...kq, bosung: [] });
+      alert(`Đã bổ sung mã cho ${ds.length} vụ. Tải lại trang để danh sách vụ án hiện mã mới.`);
+    } catch (e) { alert("Lỗi khi ghi: " + (e.message || e)); }
+    setDangGhi(false);
+  };
+  const cot = {
+    bosung: [["stt", "TT"], ["maMoi", "Mã sẽ bổ sung"], ["maPm", "Mã PM hiện tại"], ["tenPm", "Tên vụ (PM)"], ["soQd", "Số QĐ KTVA"], ["ngayQd", "Ngày QĐ"], ["ttPm", "Trạng thái PM"]],
+    lech: [["stt", "TT"], ["ma", "Mã QLAHS"], ["maPm", "Mã PM"], ["ten", "Tên vụ (QLAHS)"], ["trangThaiQlahs", "Trạng thái QLAHS"], ["ttPm", "Trạng thái PM"], ["chiTiet", "Chênh lệch"]],
+    chiQlahs: [["stt", "TT"], ["ma", "Mã QLAHS"], ["ten", "Tên vụ"], ["soQd", "Số QĐ KT"], ["ngayQd", "Ngày QĐ KT"], ["trangThaiQlahs", "Trạng thái QLAHS"], ["ksvQlahs", "Cán bộ thụ lý"]],
+    chiPm: [["maPm", "Mã PM"], ["tenPm", "Tên vụ"], ["soQd", "Số QĐ KTVA"], ["ngayQd", "Ngày QĐ KTVA"], ["ttPm", "Trạng thái PM"], ["ksvPm", "KSV"]],
+    tdc: [["loai", "Loại"], ["ma", "Mã QLAHS"], ["maPm", "Mã PM"], ["ten", "Tên vụ (QLAHS)"], ["tenPm", "Tên vụ (PM)"], ["trangThaiQlahs", "Trạng thái QLAHS"], ["ttPm", "Trạng thái PM"]],
+  };
+  const tenNhom = { bosung: "Bổ sung mã được", lech: "Khớp vụ nhưng lệch thông tin", chiQlahs: "Chỉ có trên QLAHS", chiPm: "Chỉ có trên phần mềm", tdc: "Tạm đình chỉ (làm sau)" };
+
+  const xuat = () => {
+    const wb = XLSX.utils.book_new();
+    Object.keys(tenNhom).forEach(k => {
+      const ds = kq[k].map(r => { const o = {}; cot[k].forEach(([f, l]) => { o[l] = r[f] ?? ""; }); return o; });
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ds.length ? ds : [{ "(trống)": "" }]), tenNhom[k].slice(0, 31).replace(/[\\\/\?\*\[\]:]/g, ""));
+    });
+    XLSX.writeFile(wb, `DoiChieu_QLAHS_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  };
+
+  const ds = kq ? kq[nhom] : [];
+  return (
+    <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+      <div>
+        <h3 className="font-semibold text-slate-800">Đối chiếu với QLAHS của ngành</h3>
+        <p className="text-sm text-slate-500 mt-1">
+          Tải file <b>QLAHS_DanhSach_….xlsx</b> (xuất từ qlahs.vksndtc.gov.vn → Danh sách vụ án) lên. Hệ thống so với dữ liệu phần mềm
+          (khớp theo Mã ngành cấp, không có thì theo Số+Ngày QĐ KTVA) và chỉ báo chênh lệch — <b>không tự sửa dữ liệu nào</b>.
+          Vụ Tạm đình chỉ được tách riêng.
+        </p>
+      </div>
+      <input type="file" accept=".xlsx,.xls" disabled={state === "loading"}
+        onChange={e => e.target.files[0] && chay(e.target.files[0])} className="text-sm" />
+      {state === "loading" && <div className="text-sm text-slate-500">{info}</div>}
+      {state === "error" && <div className="text-sm text-red-600">✗ {info}</div>}
+      {state === "done" && kq && (
+        <>
+          <div className="text-sm text-slate-600">
+            {tenFile}: QLAHS {kq.tongQlahs} vụ — Phần mềm {kq.tongPm} vụ. Khớp hoàn toàn: <b className="text-green-700">{kq.khop}</b>
+          </div>
+          <div className="flex flex-wrap gap-2 items-center">
+            {Object.keys(tenNhom).map(k => (
+              <button key={k} onClick={() => setNhom(k)}
+                className={`px-3 py-1.5 text-sm rounded-md border ${nhom === k ? "bg-indigo-600 text-white border-indigo-600" : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"}`}>
+                {tenNhom[k]} ({kq[k].length})
+              </button>
+            ))}
+            {nhom === "bosung" && kq.bosung.length > 0 && (
+              <button onClick={ghiMa} disabled={dangGhi} className="px-3 py-1.5 text-sm rounded-md bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-50">
+                {dangGhi ? "Đang ghi..." : `✎ Bổ sung mã cho ${kq.bosung.length} vụ`}
+              </button>
+            )}
+            <button onClick={xuat} className="ml-auto px-3 py-1.5 text-sm rounded-md bg-green-600 text-white hover:bg-green-700">⬇ Tải Excel kết quả</button>
+          </div>
+          <div className="overflow-auto max-h-[60vh] border border-slate-200 rounded">
+            <table className="w-full text-xs">
+              <thead className="bg-slate-50 sticky top-0"><tr>{cot[nhom].map(([f, l]) => <th key={f} className="text-left px-2 py-1.5 font-medium text-slate-600">{l}</th>)}</tr></thead>
+              <tbody>
+                {ds.slice(0, 300).map((r, i) => (
+                  <tr key={i} className="border-t border-slate-100">{cot[nhom].map(([f]) => <td key={f} className="px-2 py-1 align-top">{r[f] ?? ""}</td>)}</tr>
+                ))}
+                {!ds.length && <tr><td className="px-2 py-3 text-slate-400" colSpan={cot[nhom].length}>Không có dòng nào.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          {ds.length > 300 && <div className="text-xs text-slate-500">Hiện 300/{ds.length} dòng đầu — tải Excel để xem đủ.</div>}
+        </>
+      )}
+    </div>
+  );
+}
+
 function CaiDatModule() {
   const [subTab, setSubTab] = useState("chung");
   const tabs = [
@@ -25911,6 +26093,7 @@ function CaiDatModule() {
     { id: "bangexcel", label: "Bảng dữ liệu"      },
     { id: "saoluu",    label: "Sao lưu dữ liệu"   },
     { id: "kiemtra",   label: "Kiểm tra số liệu"  },
+    { id: "doichieu",  label: "Đối chiếu QLAHS"   },
   ];
   return (
     <div className="h-full flex flex-col min-h-0">
@@ -25940,6 +26123,7 @@ function CaiDatModule() {
           {subTab === "thungrac" && <ThungRacModule />}
           {subTab === "saoluu"   && <SaoLuuModule />}
           {subTab === "kiemtra"  && <KiemTraSoLieuModule />}
+          {subTab === "doichieu" && <DoiChieuQlahsModule />}
         </>
       )}
     </div>
