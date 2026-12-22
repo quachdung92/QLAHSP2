@@ -13421,6 +13421,23 @@ function _cRef(md) { return `C${md + 1}`; }
 // `_mapDieuChinh` bọc `m.set`: ô nào có điều chỉnh thì cộng delta vào cả công thức lẫn kết quả, nên
 // các dòng tổng (D77/D79/D280/D281...) tham chiếu ô đó tự khớp theo.
 let _dieuChinhKy = [];
+// Danh sách cột Biểu 10 cho phép điều chỉnh (dòng TỔNG): `k` = chỉ số trong vals[] (0..87), đặt tên
+// rõ vì header gốc có nhiều cột trùng nhãn "Vụ"/"BC" (nhóm Tồn kỳ trước/này của 3 giai đoạn).
+function dsCotB10DieuChinh() {
+  const h = B10_HEADER_CHI_TIET.slice(2);
+  const gd = ["Điều tra", "Truy tố", "Xét xử"];
+  const out = []; let nhom = 0;
+  for (let k = 0; k < h.length; k++) {
+    if (h[k] === "Vụ" && h[k + 1] === "BC" && h[k + 2] === "Vụ" && h[k + 3] === "BC") {
+      const g = gd[nhom++] || "?";
+      out.push({ k, ten: `${g} — Tồn kỳ trước: Vụ` }, { k: k + 1, ten: `${g} — Tồn kỳ trước: Bị can` },
+        { k: k + 2, ten: `${g} — Tồn kỳ này: Vụ` }, { k: k + 3, ten: `${g} — Tồn kỳ này: Bị can` });
+      k += 3; continue;
+    }
+    out.push({ k, ten: h[k] });
+  }
+  return out;
+}
 function _mapDieuChinh(m, bieu) {
   const delta = new Map();
   for (const it of (_dieuChinhKy || [])) {
@@ -15255,6 +15272,14 @@ async function xuatBaoCaoThangExcel(ky, baoCao, kyTruoc = null, dsKyGop = null, 
   // Dòng Tổng
   const b10Tong = Array(B10_HEADER_CHI_TIET.length - 2).fill(0);
   for (const row of b10Rows) { row.vals.forEach((v, i) => { b10Tong[i] = (b10Tong[i] || 0) + v; }); }
+  // Điều chỉnh số liệu theo kỳ (xem _mapDieuChinh): Biểu 10 chỉ cộng vào dòng TỔNG (cột k = vals[k]).
+  _dieuChinhKy = Array.isArray(ky?.dieuChinhSoLieu) ? ky.dieuChinhSoLieu : [];
+  const b10DeltaTong = {};
+  for (const it of _dieuChinhKy) {
+    if (it && it.bieu === 10 && Number.isInteger(it.ma) && it.ma >= 0 && it.ma < b10Tong.length && it.delta) {
+      b10Tong[it.ma] += it.delta; b10DeltaTong[it.ma] = (b10DeltaTong[it.ma] || 0) + it.delta;
+    }
+  }
 
   // Sheet "Tồn theo ĐL (snapshot)" ĐÃ BỎ HẲN (2026-08-06, dọn tàn dư hệ thống cũ theo yêu cầu Dũng)
   // — thay bằng 2 sheet ẩn "DS tồn cuối kỳ {gđ}"/"DS tồn cuối kỳ trước {gđ}" (RPC as-of, xem ngay
@@ -15645,7 +15670,8 @@ async function xuatBaoCaoThangExcel(ky, baoCao, kyTruoc = null, dsKyGop = null, 
   const tongCells = ["", "TỔNG", ""];
   for (let k = 0; k < 88; k++) {
     const col = b10Col(k + 3); // k+3: bù 3 cột A/B/C header
-    tongCells.push({ formula: `SUM(${col}${B10_R0}:${col}${b10LastR})`, result: b10Tong[k] });
+    const dK = b10DeltaTong[k] || 0;
+    tongCells.push({ formula: `SUM(${col}${B10_R0}:${col}${b10LastR})${dK ? (dK > 0 ? "+" : "") + dK : ""}`, result: b10Tong[k] });
   }
   const b10TongR = b10LastR + 1;
   tongCells.push(congThucKiemTraB10(b10TongR)); // "Tự kiểm tra" cho dòng TỔNG
@@ -17178,7 +17204,83 @@ async function xuatBaoCaoThangExcel(ky, baoCao, kyTruoc = null, dsKyGop = null, 
   URL.revokeObjectURL(url);
 }
 
+// Bảng "Điều chỉnh số liệu kỳ" (2026-12-22): cán bộ tự thêm/sửa/xoá khoản +/− kèm ghi chú ngay trong
+// báo cáo kỳ, không cần nhờ sửa code. Khoản được cộng thẳng vào ô Biểu 2/3 (theo mã dòng) hoặc dòng
+// TỔNG Biểu 10 (theo cột) khi xuất Excel, chỉ cho đúng kỳ này. Lưu ở kybaocao.dieuChinhSoLieu.
+function DieuChinhSoLieuPanel({ ky, ds, onDoi }) {
+  const [mo, setMo] = useState(ds.length > 0);
+  const [dsSua, setDsSua] = useState(ds);
+  const [dangLuu, setDangLuu] = useState(false);
+  const cotB10 = useMemo(() => dsCotB10DieuChinh(), []);
+  const daSua = JSON.stringify(dsSua) !== JSON.stringify(ds);
+  const capNhat = (i, patch) => setDsSua(a => a.map((x, j) => j === i ? { ...x, ...patch } : x));
+  const nhanDong = (it) => {
+    if (it.bieu === 10) return cotB10.find(c => c.k === it.ma)?.ten || "(cột không tồn tại)";
+    const r = (it.bieu === 3 ? BIEU3_ROWS : BIEU2_ROWS).find(x => x.md === it.ma);
+    return r ? r.tc : "(mã dòng không có trong biểu)";
+  };
+  const luu = async () => {
+    const sach = dsSua.filter(x => Number.isFinite(x.ma) && Number.isFinite(x.delta) && x.delta !== 0)
+      .map(x => ({ bieu: x.bieu, ma: x.ma, delta: x.delta, lyDo: (x.lyDo || "").trim() }));
+    if (sach.some(x => !x.lyDo)) { addToast("Mỗi khoản điều chỉnh phải có ghi chú lý do.", "error"); return; }
+    setDangLuu(true);
+    try {
+      await db.collection("kybaocao").doc(ky.id).update({ dieuChinhSoLieu: sach });
+      setDsSua(sach); onDoi(sach); addToast("Đã lưu điều chỉnh số liệu kỳ.", "success");
+    } catch (e) { addToast("Lỗi lưu: " + e.message, "error"); }
+    setDangLuu(false);
+  };
+  return (
+    <div className="border border-amber-200 bg-amber-50 rounded-lg p-3 mb-4 text-xs">
+      <button onClick={() => setMo(!mo)} className="font-medium text-amber-800">
+        {mo ? "▾" : "▸"} Điều chỉnh số liệu kỳ này (±, kèm ghi chú){ds.length ? ` — đang có ${ds.length} khoản` : ""}
+      </button>
+      {mo && (
+        <div className="mt-2">
+          <div className="text-slate-600 mb-2">
+            Dùng khi số tính từ dữ liệu lệch so với số đã nộp (VD tồn đầu kỳ phải đúng số chính thức kỳ trước). Khoản này được cộng/trừ THẲNG vào ô
+            tương ứng khi bấm xuất Excel (Biểu 2/3: theo mã dòng; Biểu 10: vào dòng TỔNG theo cột) và ghi lý do trong sheet "Điều chỉnh số liệu".
+            Chỉ áp dụng cho kỳ này, không ảnh hưởng kỳ sau. Bảng số trên màn hình bên dưới KHÔNG gồm khoản này.
+          </div>
+          {dsSua.map((it, i) => (
+            <div key={i} className="flex items-start gap-2 mb-2">
+              <select value={it.bieu} onChange={e => capNhat(i, { bieu: Number(e.target.value), ma: NaN })} className="border rounded px-1 py-1">
+                <option value={2}>Biểu 2</option><option value={3}>Biểu 3</option><option value={10}>Biểu 10 (dòng tổng)</option>
+              </select>
+              {it.bieu === 10 ? (
+                <select value={Number.isFinite(it.ma) ? it.ma : ""} onChange={e => capNhat(i, { ma: Number(e.target.value) })} className="border rounded px-1 py-1 w-64">
+                  <option value="">— chọn cột —</option>
+                  {cotB10.map(c => <option key={c.k} value={c.k}>{c.ten}</option>)}
+                </select>
+              ) : (
+                <div className="w-64">
+                  <input type="number" placeholder="Mã dòng (VD 57)" value={Number.isFinite(it.ma) ? it.ma : ""}
+                    onChange={e => capNhat(i, { ma: e.target.value === "" ? NaN : Number(e.target.value) })} className="border rounded px-2 py-1 w-full" />
+                  <div className="text-slate-500 mt-0.5">{Number.isFinite(it.ma) ? nhanDong(it) : ""}</div>
+                </div>
+              )}
+              <input type="number" placeholder="± số" value={Number.isFinite(it.delta) ? it.delta : ""}
+                onChange={e => capNhat(i, { delta: e.target.value === "" ? NaN : Number(e.target.value) })} className="border rounded px-2 py-1 w-20" />
+              <input type="text" placeholder="Ghi chú lý do (bắt buộc)" value={it.lyDo || ""}
+                onChange={e => capNhat(i, { lyDo: e.target.value })} className="border rounded px-2 py-1 flex-1" />
+              <button onClick={() => setDsSua(a => a.filter((_, j) => j !== i))} className="text-red-500 px-1">✕</button>
+            </div>
+          ))}
+          <div className="flex items-center gap-3">
+            <button onClick={() => setDsSua(a => [...a, { bieu: 2, ma: NaN, delta: NaN, lyDo: "" }])}
+              className="bg-white border border-slate-300 rounded px-2 py-1">+ Thêm khoản</button>
+            <button onClick={luu} disabled={!daSua || dangLuu}
+              className="bg-amber-600 text-white rounded px-3 py-1 disabled:opacity-40">{dangLuu ? "Đang lưu..." : "Lưu điều chỉnh"}</button>
+            {daSua && <span className="text-amber-700">Có thay đổi chưa lưu</span>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function KyChiTietModal({ ky, kyTruoc, onDong }) {
+  const [dieuChinh, setDieuChinh] = useState(Array.isArray(ky.dieuChinhSoLieu) ? ky.dieuChinhSoLieu : []);
   const [dangTai, setDangTai] = useState(true);
   const [baoCao, setBaoCao] = useState(null);
   const [loi, setLoi] = useState("");
@@ -17209,7 +17311,7 @@ function KyChiTietModal({ ky, kyTruoc, onDong }) {
       const bcXuat = boQuayVong ? locBoTraDTBSQuayVongCungKy(baoCao) : baoCao;
       const tuyChon = che === "rutgon" ? { rutGon: true, baoCaoGoc: baoCao, daBoQuayVong: boQuayVong, lichSuCu }
         : che === "mauNganh" ? { mauNganh: true, lichSuCu, dungGiaTriDaSua } : {};
-      const canhBao = await xuatBaoCaoThangExcel(ky, bcXuat, kyTruoc, null, chiTinhLanDauB10, tuyChon);
+      const canhBao = await xuatBaoCaoThangExcel({ ...ky, dieuChinhSoLieu: dieuChinh }, bcXuat, kyTruoc, null, chiTinhLanDauB10, tuyChon);
       if (che === "mauNganh" && canhBao?.length) addToast(canhBao.join(" "), "error");
     } catch (err) {
       console.error(err);
@@ -17288,6 +17390,7 @@ function KyChiTietModal({ ky, kyTruoc, onDong }) {
             )}
           </div>
         )}
+        {baoCao && <DieuChinhSoLieuPanel ky={ky} ds={dieuChinh} onDoi={setDieuChinh} />}
         {baoCao && lichSuCu.length > 0 && (
           <label className="flex items-center gap-2 mb-4 -mt-2 text-xs text-slate-600 cursor-pointer">
             <input type="checkbox" checked={dungGiaTriDaSua} onChange={e => setDungGiaTriDaSua(e.target.checked)} />
