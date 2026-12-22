@@ -13415,9 +13415,30 @@ function _mv(m, md) { const v = m.get(md); return v && typeof v === "object" && 
 // _cRef: tham chiếu Excel tới CHÍNH Ô của dòng `md` khác TRONG CÙNG sheet Biểu 2/3 (dòng md nằm ở
 // hàng Excel md+1, giá trị luôn ở cột C — xem themSheetBieu2Va3's quy ước `Dxx -> C{xx+1}`).
 function _cRef(md) { return `C${md + 1}`; }
+// ── ĐIỀU CHỈNH SỐ LIỆU THEO KỲ (2026-12-22, Dũng): tồn đầu kỳ = số chính thức đã nộp của kỳ trước,
+// phần lệch do sửa dữ liệu lịch sử được bù THẲNG vào dòng "số mới"/"số giải quyết" của CHÍNH kỳ này
+// (không lan sang kỳ sau). Lưu ở `kybaocao.dieuChinhSoLieu` = [{bieu:2|3, ma, delta, lyDo}].
+// `_mapDieuChinh` bọc `m.set`: ô nào có điều chỉnh thì cộng delta vào cả công thức lẫn kết quả, nên
+// các dòng tổng (D77/D79/D280/D281...) tham chiếu ô đó tự khớp theo.
+let _dieuChinhKy = [];
+function _mapDieuChinh(m, bieu) {
+  const delta = new Map();
+  for (const it of (_dieuChinhKy || [])) {
+    if (it && it.bieu === bieu && Number.isFinite(it.ma) && it.delta) delta.set(it.ma, (delta.get(it.ma) || 0) + it.delta);
+  }
+  if (!delta.size) return m;
+  const goc = m.set.bind(m);
+  m.set = (k, v) => {
+    const d = delta.get(k);
+    if (!d) return goc(k, v);
+    if (v && typeof v === "object" && "result" in v) return goc(k, { formula: v.formula + (d > 0 ? "+" : "") + d, result: v.result + d });
+    return goc(k, (v || 0) + d);
+  };
+  return m;
+}
 
 function tinhBieu2(baoCao, biCanByVu, tongC6, dtChuyenDi_LanDau, ttChuyenDi_LanDau, ttTraDi_TrucTiep, tongC7, biCanBatTrongKy, b10RefCua, ttBoSungBc) {
-  const m = new Map();
+  const m = _mapDieuChinh(new Map(), 2);
   const dt = baoCao.dieu_tra.ds, tt = baoCao.truy_to.ds;
   const soBc = (arr) => (arr || []).reduce((s, v) => s + (v._soBiCan || 0), 0);
   const demBcTruong = (vuArr, truong, giaTri) => {
@@ -13720,7 +13741,7 @@ function tinhBieu2(baoCao, biCanByVu, tongC6, dtChuyenDi_LanDau, ttChuyenDi_LanD
 }
 
 function tinhBieu3(baoCao, ttChuyenDi_LanDau, xxTraDi_KhongLapKy, tongC60, tongC61, b10RefCua, biCanByVu) {
-  const m = new Map();
+  const m = _mapDieuChinh(new Map(), 3);
   const xx = baoCao.xet_xu.ds;
   const soBc = (arr) => (arr || []).reduce((s, v) => s + (v._soBiCan || 0), 0);
 
@@ -16052,10 +16073,24 @@ async function xuatBaoCaoThangExcel(ky, baoCao, kyTruoc = null, dsKyGop = null, 
     // C14-C18). Dòng TỔNG = B10_R0 + số điều luật.
     const b10TongRowNum = B10_R0 + b10Rows.length;
     const b10RefCua = (n) => (b10ColCuaC[n] ? `'Biểu B10'!${b10ColCuaC[n]}${b10TongRowNum}` : null);
+    // Điều chỉnh số liệu theo kỳ (xem _mapDieuChinh): tồn đầu "kỳ trước" dùng để đối chiếu cũng phải
+    // theo số đã điều chỉnh (D57↔D154[b], D64↔D156[b], D260↔D344[b], D265↔D346[b]).
+    _dieuChinhKy = Array.isArray(ky?.dieuChinhSoLieu) ? ky.dieuChinhSoLieu : [];
+    for (const [maDau, maTruoc] of [[57, 154], [64, 156], [260, 344], [265, 346]]) {
+      for (const it of _dieuChinhKy) if (it.bieu === 2 && it.ma === maDau && giaTriKyTruoc[maTruoc] != null) giaTriKyTruoc[maTruoc] += it.delta;
+    }
     _kqBieu2 = tinhBieu2(baoCao, biCanByVu, b10Tong[7], dtChuyenDi_LanDau, ttChuyenDi_LanDau, ttTraDi_TrucTiep, b10Tong[8], biCanBatTrongKy, b10RefCua, b10TtBoSungBc);
     _kqBieu3 = tinhBieu3(baoCao, ttChuyenDi_LanDau, xxTraDi_KhongLapKy, b10Tong[69], b10Tong[70], b10RefCua, biCanByVu);
     _kqGiaTriKyTruoc = giaTriKyTruoc;
     themSheetBieu2Va3(wb, _kqBieu2, _kqBieu3, b10RefCua, giaTriKyTruoc);
+    // Sheet ghi rõ các khoản điều chỉnh đã cộng/trừ THẲNG vào Biểu 2/3 của kỳ này (nếu có).
+    if (_dieuChinhKy.length) {
+      const wsDc = wb.addWorksheet("Điều chỉnh số liệu");
+      wsDc.columns = [{ width: 10 }, { width: 12 }, { width: 12 }, { width: 100 }];
+      wsDc.addRow(["Biểu", "Mã dòng", "Điều chỉnh", "Lý do (đã cộng/trừ thẳng vào ô của kỳ này, không ảnh hưởng kỳ sau)"]).font = { bold: true };
+      for (const it of _dieuChinhKy) wsDc.addRow([`Biểu ${it.bieu}`, it.ma, it.delta, it.lyDo || ""]);
+      wsDc.eachRow(r => r.eachCell(c => { c.alignment = { wrapText: true, vertical: "top" }; }));
+    }
   }
 
   // ---- Sheet 2: Thống kê tội danh (pivot tổng hợp, công thức từ DS sheets) ----
