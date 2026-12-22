@@ -25957,6 +25957,42 @@ function DoiChieuQlahsModule() {
   const [moLocTT, setMoLocTT] = useState(false);
   const [chon, setChon] = useState(new Set()); // id vụ được tick ở nhóm "Bổ sung mã được"
   const [tenFile, setTenFile] = useState("");
+  // Kết quả rà soát đã lưu (dùng chung mọi cán bộ): key → {chuKy, vinhVien, tenFile, nguoi, ngay}
+  const [raSoat, setRaSoat] = useState(new Map());
+  const [locRaSoat, setLocRaSoat] = useState("chua"); // chua | da | tat_ca
+  const [loiBang, setLoiBang] = useState("");
+  const taiRaSoat = async () => {
+    const { data, error } = await sb.from("doiChieuQlahs").select("*");
+    if (error) { setLoiBang(error.message || String(error)); return; }
+    setLoiBang(""); setRaSoat(new Map((data || []).map(d => [d.id, d])));
+  };
+  useEffect(() => { taiRaSoat(); }, []);
+  const keyOf = (k, r) => `${k}|${r.ma || r.maPm}`;
+  const chuKyOf = (r) => `${r.chiTiet || ""}#${r.trangThaiQlahs || ""}#${r.ttPm || ""}`;
+  const luuRaSoat = async (k, rows, vinhVien) => {
+    const nguoi = auth.currentUser?.email || "", ngay = new Date().toISOString();
+    const recs = rows.map(r => ({ id: keyOf(k, r), nhom: k, chuKy: chuKyOf(r), vinhVien, tenFile, nguoi, ngay }));
+    if (!recs.length) return;
+    const { error } = await sb.from("doiChieuQlahs").upsert(recs, { onConflict: "id" });
+    if (error) { alert("Không lưu được (đã chạy file SQL tạo bảng doiChieuQlahs chưa?): " + error.message); return; }
+    setRaSoat(m => { const n = new Map(m); recs.forEach(x => n.set(x.id, x)); return n; });
+  };
+  const boRaSoat = async (k, rows) => {
+    const ids = rows.map(r => keyOf(k, r));
+    if (!ids.length) return;
+    const { error } = await sb.from("doiChieuQlahs").delete().in("id", ids);
+    if (error) { alert("Lỗi: " + error.message); return; }
+    setRaSoat(m => { const n = new Map(m); ids.forEach(i => n.delete(i)); return n; });
+  };
+  // Trạng thái rà soát của 1 dòng: "moi" (chưa), "da" (đã rà soát, nội dung không đổi), "doi" (đã rà soát nhưng nội dung đổi), "bo" (không cảnh báo lại)
+  const ttRaSoat = (k, r) => {
+    const x = raSoat.get(keyOf(k, r));
+    if (!x) return "moi";
+    if (x.vinhVien) return "bo";
+    return x.chuKy === chuKyOf(r) ? "da" : "doi";
+  };
+  // Hiện trong danh sách "Chưa rà soát"? — ẩn mục đã rà soát nếu không đổi (trừ mục nghiêm trọng), ẩn mục "không cảnh báo lại"
+  const hienChuaRaSoat = (k, r) => { const t = ttRaSoat(k, r); return t === "moi" || t === "doi" || (t === "da" && !!r.nghiem); };
 
   const chay = async (file) => {
     setState("loading"); setInfo("Đang đọc file..."); setKq(null); setTenFile(file.name);
@@ -26011,7 +26047,10 @@ function DoiChieuQlahsModule() {
         const stlQ = String(r["Số thụ lý"]).trim();
         if (stlQ && v.soThuLy && stlQ !== String(v.soThuLy).trim()) lech.push(`Số thụ lý: QLAHS ${stlQ} ≠ PM ${v.soThuLy}`);
         if (cach !== "Mã ngành cấp") lech.push("Chỉ khớp theo Số+Ngày QĐ KTVA (mã ngành cấp chưa điền/khác)");
-        if (lech.length) out.lech.push({ ...base, maPm: hienThiMa(v), tenPm: v.tenVu, ttPm: NHAN_TRANG_THAI[v.trangThai] || v.trangThai, ksvPm: v.ksvChinh, chiTiet: lech.join(" | ") });
+        // NGHIÊM TRỌNG: PM đang giải quyết mà QLAHS báo đã giải quyết/sang giai đoạn khác; hoặc lệch số bị can
+        const nghiem = (v.trangThai === "dang_giai_quyet" && (q.tt !== v.trangThai || q.gd !== v.coQuanThuLy))
+          || (nBc !== "" && Number(nBc) !== nPm && q.tt !== "da_nhap");
+        if (lech.length) out.lech.push({ ...base, maPm: hienThiMa(v), tenPm: v.tenVu, ttPm: NHAN_TRANG_THAI[v.trangThai] || v.trangThai, ksvPm: v.ksvChinh, chiTiet: lech.join(" | "), nghiem });
         else out.khop++;
       });
       vus.forEach(v => {
@@ -26064,9 +26103,12 @@ function DoiChieuQlahsModule() {
   const dsGoc = kq ? kq[nhom] : [];
   const dsTT = [...new Set(dsGoc.flatMap(r => [r.trangThaiQlahs, r.ttPm]).filter(Boolean))].sort();
   const kw = bd(tuKhoa.trim());
+  const apDungRaSoat = nhom !== "bosung";
   const ds = dsGoc.filter(r =>
     (!locTT.size || locTT.has(r.trangThaiQlahs) || locTT.has(r.ttPm)) &&
-    (!kw || bd(Object.values(r).join(" ")).includes(kw)));
+    (!kw || bd(Object.values(r).join(" ")).includes(kw)) &&
+    (!apDungRaSoat || locRaSoat === "tat_ca" || (locRaSoat === "chua" ? hienChuaRaSoat(nhom, r) : !hienChuaRaSoat(nhom, r))));
+  const demChua = (k) => kq[k].filter(r => k === "bosung" || hienChuaRaSoat(k, r)).length;
   const doiNhom = (k) => { setNhom(k); setLocTT(new Set()); setMoLocTT(false); };
   const tickTatCa = (b) => setChon(c => { const m = new Set(c); ds.forEach(r => b ? m.add(r.id) : m.delete(r.id)); return m; });
   return (
@@ -26079,6 +26121,7 @@ function DoiChieuQlahsModule() {
           Vụ Tạm đình chỉ được tách riêng.
         </p>
       </div>
+      {loiBang && <div className="text-sm text-amber-800 bg-amber-50 border border-amber-300 rounded p-2">⚠ Chưa lưu được kết quả rà soát: bảng <b>doiChieuQlahs</b> chưa có trong Supabase ({loiBang}). Chạy file <code>supabase/add_doi_chieu_qlahs_2026-12-22.sql</code> trong Supabase → SQL Editor rồi tải lại trang.</div>}
       <input type="file" accept=".xlsx,.xls" disabled={state === "loading"}
         onChange={e => e.target.files[0] && chay(e.target.files[0])} className="text-sm" />
       {state === "loading" && <div className="text-sm text-slate-500">{info}</div>}
@@ -26092,7 +26135,7 @@ function DoiChieuQlahsModule() {
             {Object.keys(tenNhom).map(k => (
               <button key={k} onClick={() => doiNhom(k)}
                 className={`px-3 py-1.5 text-sm rounded-md border ${nhom === k ? "bg-indigo-600 text-white border-indigo-600" : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"}`}>
-                {tenNhom[k]} ({kq[k].length})
+                {tenNhom[k]} ({demChua(k)}{demChua(k) !== kq[k].length ? `/${kq[k].length}` : ""})
               </button>
             ))}
             {nhom === "bosung" && kq.bosung.length > 0 && (
@@ -26126,16 +26169,35 @@ function DoiChieuQlahsModule() {
               <button onClick={() => tickTatCa(true)} className="px-2 py-1.5 text-sm rounded border border-slate-300 hover:bg-slate-50">☑ Chọn tất cả (đang hiện)</button>
               <button onClick={() => tickTatCa(false)} className="px-2 py-1.5 text-sm rounded border border-slate-300 hover:bg-slate-50">☐ Bỏ chọn tất cả (đang hiện)</button>
             </>)}
+            {apDungRaSoat && (<>
+              <select value={locRaSoat} onChange={e => setLocRaSoat(e.target.value)} className="border border-slate-300 rounded px-2 py-1.5 text-sm bg-white">
+                <option value="chua">Chưa rà soát / có thay đổi</option>
+                <option value="da">Đã rà soát (ẩn)</option>
+                <option value="tat_ca">Tất cả</option>
+              </select>
+              {locRaSoat === "chua" && <button onClick={() => { const rows = ds.filter(r => !r.nghiem); if (rows.length && window.confirm(`Đánh dấu ĐÃ RÀ SOÁT ${rows.length} dòng đang hiện (trừ mục nghiêm trọng)? File sau mà nội dung không đổi sẽ tự ẩn.`)) luuRaSoat(nhom, rows, false); }}
+                className="px-2 py-1.5 text-sm rounded border border-green-300 text-green-700 hover:bg-green-50">✓ Đã rà soát tất cả (đang hiện)</button>}
+            </>)}
             <span className="text-xs text-slate-500">Hiện {ds.length}/{dsGoc.length}</span>
           </div>
           <div className="overflow-auto max-h-[60vh] border border-slate-200 rounded">
             <table className="w-full text-xs">
-              <thead className="bg-slate-50 sticky top-0"><tr>{nhom === "bosung" && <th className="px-2 py-1.5 w-8"></th>}{cot[nhom].map(([f, l]) => <th key={f} className="text-left px-2 py-1.5 font-medium text-slate-600">{l}</th>)}</tr></thead>
+              <thead className="bg-slate-50 sticky top-0"><tr>{nhom === "bosung" && <th className="px-2 py-1.5 w-8"></th>}{cot[nhom].map(([f, l]) => <th key={f} className="text-left px-2 py-1.5 font-medium text-slate-600">{l}</th>)}{apDungRaSoat && <th className="text-left px-2 py-1.5 font-medium text-slate-600">Rà soát</th>}</tr></thead>
               <tbody>
                 {ds.slice(0, 300).map((r, i) => (
-                  <tr key={i} className="border-t border-slate-100">{nhom === "bosung" && <td className="px-2 py-1"><input type="checkbox" checked={chon.has(r.id)} onChange={() => setChon(c => { const m = new Set(c); m.has(r.id) ? m.delete(r.id) : m.add(r.id); return m; })} /></td>}{cot[nhom].map(([f]) => <td key={f} className="px-2 py-1 align-top">{r[f] ?? ""}</td>)}</tr>
+                  <tr key={i} className="border-t border-slate-100">{nhom === "bosung" && <td className="px-2 py-1"><input type="checkbox" checked={chon.has(r.id)} onChange={() => setChon(c => { const m = new Set(c); m.has(r.id) ? m.delete(r.id) : m.add(r.id); return m; })} /></td>}{cot[nhom].map(([f]) => <td key={f} className={`px-2 py-1 align-top ${f === "chiTiet" && r.nghiem ? "text-red-700 font-medium" : ""}`}>{f === "chiTiet" && r.nghiem ? "⚠ " : ""}{r[f] ?? ""}</td>)}{apDungRaSoat && (() => {
+                    const t = ttRaSoat(nhom, r), x = raSoat.get(keyOf(nhom, r));
+                    return (<td className="px-2 py-1 align-top whitespace-nowrap">
+                      {x && <div className="text-[10px] text-slate-500 mb-0.5">{t === "doi" ? "⚠ Đã đổi so với lần rà soát trước · " : ""}{x.vinhVien ? "🔕 " : "✓ "}{x.tenFile} · {(x.nguoi || "").split("@")[0]} · {fmtDate(new Date(x.ngay))}</div>}
+                      {t === "moi" || t === "doi" ? (r.nghiem
+                        ? <button onClick={() => window.confirm("Không cảnh báo lại mục này nữa (kể cả khi 2 bên vẫn chưa khớp)?") && luuRaSoat(nhom, [r], true)} className="text-xs px-1.5 py-0.5 rounded border border-red-300 text-red-700 hover:bg-red-50">🔕 Không cảnh báo lại</button>
+                        : <button onClick={() => luuRaSoat(nhom, [r], false)} className="text-xs px-1.5 py-0.5 rounded border border-green-300 text-green-700 hover:bg-green-50">✓ Đã rà soát</button>)
+                        : <button onClick={() => boRaSoat(nhom, [r])} className="text-xs px-1.5 py-0.5 rounded border border-slate-300 text-slate-600 hover:bg-slate-50">↺ Bỏ ghi nhận</button>}
+                      {t === "da" && r.nghiem && <button onClick={() => window.confirm("Không cảnh báo lại mục này nữa?") && luuRaSoat(nhom, [r], true)} className="ml-1 text-xs px-1.5 py-0.5 rounded border border-red-300 text-red-700 hover:bg-red-50">🔕 Không cảnh báo lại</button>}
+                    </td>);
+                  })()}</tr>
                 ))}
-                {!ds.length && <tr><td className="px-2 py-3 text-slate-400" colSpan={cot[nhom].length + 1}>Không có dòng nào.</td></tr>}
+                {!ds.length && <tr><td className="px-2 py-3 text-slate-400" colSpan={cot[nhom].length + 2}>Không có dòng nào.</td></tr>}
               </tbody>
             </table>
           </div>
