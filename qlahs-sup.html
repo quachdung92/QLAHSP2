@@ -13445,8 +13445,12 @@ function _mapDieuChinh(m, bieu) {
   }
   if (!delta.size) return m;
   const goc = m.set.bind(m);
+  const chuaDung = new Map(delta);
+  // Dòng hệ thống KHÔNG tự tính (nhập tay) mà có điều chỉnh: gọi hoanTat() cuối hàm để ghi giá trị = delta.
+  m.hoanTat = () => { for (const [k, d] of chuaDung) goc(k, d); chuaDung.clear(); };
   m.set = (k, v) => {
     const d = delta.get(k);
+    chuaDung.delete(k);
     if (!d) return goc(k, v);
     if (v && typeof v === "object" && "result" in v) return goc(k, { formula: v.formula + (d > 0 ? "+" : "") + d, result: v.result + d });
     return goc(k, (v || 0) + d);
@@ -13754,6 +13758,7 @@ function tinhBieu2(baoCao, biCanByVu, tongC6, dtChuyenDi_LanDau, ttChuyenDi_LanD
     });
   }
 
+  if (m.hoanTat) m.hoanTat();
   return m;
 }
 
@@ -13816,6 +13821,7 @@ function tinhBieu3(baoCao, ttChuyenDi_LanDau, xxTraDi_KhongLapKy, tongC60, tongC
     m.set(37, _fc(`${_cRef(36)}-${_cRef(39)}`, _mv(m, 35) - vtn));
     m.set(38, 0);
   }
+  if (m.hoanTat) m.hoanTat();
   return m;
 }
 
@@ -17204,21 +17210,43 @@ async function xuatBaoCaoThangExcel(ky, baoCao, kyTruoc = null, dsKyGop = null, 
   URL.revokeObjectURL(url);
 }
 
-// Bảng "Điều chỉnh số liệu kỳ" (2026-12-22): cán bộ tự thêm/sửa/xoá khoản +/− kèm ghi chú ngay trong
-// báo cáo kỳ, không cần nhờ sửa code. Khoản được cộng thẳng vào ô Biểu 2/3 (theo mã dòng) hoặc dòng
-// TỔNG Biểu 10 (theo cột) khi xuất Excel, chỉ cho đúng kỳ này. Lưu ở kybaocao.dieuChinhSoLieu.
-function DieuChinhSoLieuPanel({ ky, ds, onDoi }) {
-  const [mo, setMo] = useState(ds.length > 0);
+// Chế độ xem "Theo biểu thống kê" (2026-12-22): chọn tab Biểu 2 / Biểu 3 / Biểu 10, mỗi dòng có ô ± và ghi chú
+// ngay cạnh số liệu để cán bộ tự điều chỉnh, không cần nhờ sửa code. Khoản được cộng THẲNG vào ô Biểu 2/3
+// (theo mã dòng) hoặc dòng TỔNG Biểu 10 (theo cột) — màn hình này và file Excel xuất ra đều đã gồm khoản đó.
+// Chỉ áp dụng cho kỳ đang xem, lưu ở kybaocao.dieuChinhSoLieu = [{bieu,ma,delta,lyDo}].
+function BangTheoBieuThongKe({ ky, kyTruoc, baoCao, ds, onDoi }) {
+  const [tab, setTab] = useState(2);
+  const [kq, setKq] = useState(null);
+  const [dangTai, setDangTai] = useState(true);
+  const [loi, setLoi] = useState("");
   const [dsSua, setDsSua] = useState(ds);
+  const [tim, setTim] = useState("");
+  const [chiCoSo, setChiCoSo] = useState(true);
   const [dangLuu, setDangLuu] = useState(false);
   const cotB10 = useMemo(() => dsCotB10DieuChinh(), []);
-  const daSua = JSON.stringify(dsSua) !== JSON.stringify(ds);
-  const capNhat = (i, patch) => setDsSua(a => a.map((x, j) => j === i ? { ...x, ...patch } : x));
-  const nhanDong = (it) => {
-    if (it.bieu === 10) return cotB10.find(c => c.k === it.ma)?.ten || "(cột không tồn tại)";
-    const r = (it.bieu === 3 ? BIEU3_ROWS : BIEU2_ROWS).find(x => x.md === it.ma);
-    return r ? r.tc : "(mã dòng không có trong biểu)";
-  };
+  const dsKey = JSON.stringify(ds);
+  useEffect(() => {
+    let huy = false;
+    setDangTai(true); setLoi("");
+    xuatBaoCaoThangExcel({ ...ky, dieuChinhSoLieu: ds }, baoCao, kyTruoc, null, false, { chiTraSoLieu: true })
+      .then(r => { if (!huy) { setKq(r); setDangTai(false); } })
+      .catch(e => { console.error(e); if (!huy) { setLoi("Lỗi tính biểu: " + e.message); setDangTai(false); } });
+    return () => { huy = true; };
+  }, [ky.id, dsKey]);
+
+  const cuaDong = (bieu, ma) => dsSua.filter(x => x.bieu === bieu && x.ma === ma);
+  const deltaDong = (bieu, ma) => cuaDong(bieu, ma).reduce((s, x) => s + (x.delta || 0), 0);
+  const ghiChuDong = (bieu, ma) => (cuaDong(bieu, ma).find(x => x.lyDo) || {}).lyDo || "";
+  const deltaDaLuu = (bieu, ma) => ds.filter(x => x.bieu === bieu && x.ma === ma).reduce((s, x) => s + (x.delta || 0), 0);
+  const datDong = (bieu, ma, patch) => setDsSua(a => {
+    const cu = a.filter(x => x.bieu === bieu && x.ma === ma);
+    const khac = a.filter(x => !(x.bieu === bieu && x.ma === ma));
+    const delta = patch.delta !== undefined ? patch.delta : cu.reduce((s, x) => s + (x.delta || 0), 0);
+    const lyDo = patch.lyDo !== undefined ? patch.lyDo : ((cu.find(x => x.lyDo) || {}).lyDo || "");
+    if (!delta && !lyDo) return khac;
+    return [...khac, { bieu, ma, delta, lyDo }];
+  });
+  const daSua = JSON.stringify(dsSua) !== dsKey;
   const luu = async () => {
     const sach = dsSua.filter(x => Number.isFinite(x.ma) && Number.isFinite(x.delta) && x.delta !== 0)
       .map(x => ({ bieu: x.bieu, ma: x.ma, delta: x.delta, lyDo: (x.lyDo || "").trim() }));
@@ -17230,49 +17258,88 @@ function DieuChinhSoLieuPanel({ ky, ds, onDoi }) {
     } catch (e) { addToast("Lỗi lưu: " + e.message, "error"); }
     setDangLuu(false);
   };
+
+  // Danh sách dòng của tab hiện tại: {ma, nhan, giaTri(null = hệ thống không tự tính)}
+  let dong = [];
+  if (kq) {
+    if (tab === 10) {
+      dong = cotB10.map(c => ({ ma: c.k, nhan: c.ten, giaTri: kq.b10Tong[c.k] ?? 0 }));
+    } else {
+      const m = tab === 2 ? kq.bieu2 : kq.bieu3;
+      dong = (tab === 2 ? BIEU2_ROWS : BIEU3_ROWS).map(r => ({ ma: r.md, nhan: r.tc, giaTri: m && m.has(r.md) ? _mv(m, r.md) : null }));
+    }
+  }
+  const t = tim.trim().toLowerCase();
+  const hien = dong.filter(d => {
+    if (t && !(String(d.ma).includes(t) || d.nhan.toLowerCase().includes(t))) return false;
+    if (chiCoSo && d.giaTri == null && !deltaDong(tab, d.ma) && !cuaDong(tab, d.ma).length) return false;
+    if (chiCoSo && tab === 10 && !d.giaTri && !deltaDong(tab, d.ma)) return false;
+    return true;
+  });
   return (
-    <div className="border border-amber-200 bg-amber-50 rounded-lg p-3 mb-4 text-xs">
-      <button onClick={() => setMo(!mo)} className="font-medium text-amber-800">
-        {mo ? "▾" : "▸"} Điều chỉnh số liệu kỳ này (±, kèm ghi chú){ds.length ? ` — đang có ${ds.length} khoản` : ""}
-      </button>
-      {mo && (
-        <div className="mt-2">
-          <div className="text-slate-600 mb-2">
-            Dùng khi số tính từ dữ liệu lệch so với số đã nộp (VD tồn đầu kỳ phải đúng số chính thức kỳ trước). Khoản này được cộng/trừ THẲNG vào ô
-            tương ứng khi bấm xuất Excel (Biểu 2/3: theo mã dòng; Biểu 10: vào dòng TỔNG theo cột) và ghi lý do trong sheet "Điều chỉnh số liệu".
-            Chỉ áp dụng cho kỳ này, không ảnh hưởng kỳ sau. Bảng số trên màn hình bên dưới KHÔNG gồm khoản này.
-          </div>
-          {dsSua.map((it, i) => (
-            <div key={i} className="flex items-start gap-2 mb-2">
-              <select value={it.bieu} onChange={e => capNhat(i, { bieu: Number(e.target.value), ma: NaN })} className="border rounded px-1 py-1">
-                <option value={2}>Biểu 2</option><option value={3}>Biểu 3</option><option value={10}>Biểu 10 (dòng tổng)</option>
-              </select>
-              {it.bieu === 10 ? (
-                <select value={Number.isFinite(it.ma) ? it.ma : ""} onChange={e => capNhat(i, { ma: Number(e.target.value) })} className="border rounded px-1 py-1 w-64">
-                  <option value="">— chọn cột —</option>
-                  {cotB10.map(c => <option key={c.k} value={c.k}>{c.ten}</option>)}
-                </select>
-              ) : (
-                <div className="w-64">
-                  <input type="number" placeholder="Mã dòng (VD 57)" value={Number.isFinite(it.ma) ? it.ma : ""}
-                    onChange={e => capNhat(i, { ma: e.target.value === "" ? NaN : Number(e.target.value) })} className="border rounded px-2 py-1 w-full" />
-                  <div className="text-slate-500 mt-0.5">{Number.isFinite(it.ma) ? nhanDong(it) : ""}</div>
-                </div>
-              )}
-              <input type="number" placeholder="± số" value={Number.isFinite(it.delta) ? it.delta : ""}
-                onChange={e => capNhat(i, { delta: e.target.value === "" ? NaN : Number(e.target.value) })} className="border rounded px-2 py-1 w-20" />
-              <input type="text" placeholder="Ghi chú lý do (bắt buộc)" value={it.lyDo || ""}
-                onChange={e => capNhat(i, { lyDo: e.target.value })} className="border rounded px-2 py-1 flex-1" />
-              <button onClick={() => setDsSua(a => a.filter((_, j) => j !== i))} className="text-red-500 px-1">✕</button>
-            </div>
-          ))}
-          <div className="flex items-center gap-3">
-            <button onClick={() => setDsSua(a => [...a, { bieu: 2, ma: NaN, delta: NaN, lyDo: "" }])}
-              className="bg-white border border-slate-300 rounded px-2 py-1">+ Thêm khoản</button>
-            <button onClick={luu} disabled={!daSua || dangLuu}
-              className="bg-amber-600 text-white rounded px-3 py-1 disabled:opacity-40">{dangLuu ? "Đang lưu..." : "Lưu điều chỉnh"}</button>
-            {daSua && <span className="text-amber-700">Có thay đổi chưa lưu</span>}
-          </div>
+    <div>
+      <div className="flex items-center gap-2 mb-3">
+        {[2, 3, 10].map(b => (
+          <button key={b} onClick={() => setTab(b)}
+            className={"px-3 py-1.5 rounded-lg text-xs font-medium " + (tab === b ? "bg-indigo-600 text-white" : "bg-white border border-slate-300 text-slate-700")}>
+            {b === 10 ? "Biểu 10 (dòng tổng)" : `Biểu ${b}`}
+          </button>
+        ))}
+        <input value={tim} onChange={e => setTim(e.target.value)} placeholder="Tìm mã dòng / tiêu chí"
+          className="border rounded px-2 py-1 text-xs flex-1" />
+        <label className="text-xs text-slate-600 flex items-center gap-1">
+          <input type="checkbox" checked={chiCoSo} onChange={e => setChiCoSo(e.target.checked)} /> Chỉ dòng có số liệu / điều chỉnh
+        </label>
+      </div>
+      <div className="flex items-center gap-3 mb-2 text-xs">
+        <button onClick={luu} disabled={!daSua || dangLuu} className="bg-amber-600 text-white rounded px-3 py-1 disabled:opacity-40">
+          {dangLuu ? "Đang lưu..." : "Lưu điều chỉnh"}
+        </button>
+        {daSua ? <span className="text-amber-700">Có thay đổi chưa lưu — bấm "Lưu điều chỉnh" để áp dụng vào số liệu.</span>
+          : <span className="text-slate-400">Nhập số ± và ghi chú bên phải từng dòng. Chỉ áp dụng cho kỳ {ky.tenKy}, không ảnh hưởng kỳ sau.</span>}
+      </div>
+      {loi && <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg p-3 mb-2">{loi}</div>}
+      {dangTai && <div className="text-sm text-slate-400">Đang tính biểu...</div>}
+      {!dangTai && kq && (
+        <div className="border rounded-lg overflow-auto max-h-[60vh]">
+          <table className="w-full text-xs">
+            <thead className="bg-slate-100 sticky top-0 z-10">
+              <tr>
+                <th className="text-left px-2 py-1 w-14">{tab === 10 ? "Cột" : "Mã"}</th>
+                <th className="text-left px-2 py-1">Tiêu chí</th>
+                <th className="text-right px-2 py-1 w-24">Số liệu</th>
+                <th className="px-2 py-1 w-20">± điều chỉnh</th>
+                <th className="text-left px-2 py-1 w-72">Ghi chú</th>
+              </tr>
+            </thead>
+            <tbody>
+              {hien.map(d => {
+                const dl = deltaDong(tab, d.ma);
+                const dlLuu = deltaDaLuu(tab, d.ma);
+                return (
+                  <tr key={d.ma} className={"border-t " + (dl ? "bg-amber-50" : "")}>
+                    <td className="px-2 py-1 text-slate-500">{d.ma}</td>
+                    <td className="px-2 py-1">{d.nhan}</td>
+                    <td className="px-2 py-1 text-right font-medium">
+                      {d.giaTri == null ? <span className="text-slate-300">—</span> : d.giaTri}
+                      {dlLuu !== 0 && d.giaTri != null && <div className="text-amber-700 font-normal">gốc {d.giaTri - dlLuu}</div>}
+                    </td>
+                    <td className="px-1 py-1">
+                      <input type="number" value={dl || ""} placeholder="±"
+                        onChange={e => datDong(tab, d.ma, { delta: e.target.value === "" ? 0 : Number(e.target.value) })}
+                        className="border rounded px-1 py-0.5 w-full text-right" />
+                    </td>
+                    <td className="px-1 py-1">
+                      <input type="text" value={ghiChuDong(tab, d.ma)} placeholder="Ghi chú lý do"
+                        onChange={e => datDong(tab, d.ma, { lyDo: e.target.value })}
+                        className="border rounded px-1 py-0.5 w-full" />
+                    </td>
+                  </tr>
+                );
+              })}
+              {!hien.length && <tr><td colSpan={5} className="px-2 py-4 text-center text-slate-400">Không có dòng phù hợp.</td></tr>}
+            </tbody>
+          </table>
         </div>
       )}
     </div>
@@ -17281,6 +17348,7 @@ function DieuChinhSoLieuPanel({ ky, ds, onDoi }) {
 
 function KyChiTietModal({ ky, kyTruoc, onDong }) {
   const [dieuChinh, setDieuChinh] = useState(Array.isArray(ky.dieuChinhSoLieu) ? ky.dieuChinhSoLieu : []);
+  const [cheDoXem, setCheDoXem] = useState("tonghop");
   const [dangTai, setDangTai] = useState(true);
   const [baoCao, setBaoCao] = useState(null);
   const [loi, setLoi] = useState("");
@@ -17390,7 +17458,6 @@ function KyChiTietModal({ ky, kyTruoc, onDong }) {
             )}
           </div>
         )}
-        {baoCao && <DieuChinhSoLieuPanel ky={ky} ds={dieuChinh} onDoi={setDieuChinh} />}
         {baoCao && lichSuCu.length > 0 && (
           <label className="flex items-center gap-2 mb-4 -mt-2 text-xs text-slate-600 cursor-pointer">
             <input type="checkbox" checked={dungGiaTriDaSua} onChange={e => setDungGiaTriDaSua(e.target.checked)} />
@@ -17399,7 +17466,19 @@ function KyChiTietModal({ ky, kyTruoc, onDong }) {
         )}
         {loi && <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg p-3 mb-4">{loi}</div>}
         {dangTai && <div className="text-sm text-slate-400">Đang tính toán số liệu (có thể mất vài giây)...</div>}
-        {baoCao && <BangBaoCaoChiTiet baoCao={baoCao} boQuayVong={boQuayVong} onDoiBoQuayVong={setBoQuayVong}
+        {baoCao && (
+          <div className="flex items-center gap-2 mb-3">
+            <span className="text-xs text-slate-500">Chế độ xem:</span>
+            {[["tonghop", "Tổng hợp theo giai đoạn"], ["theobieu", "Theo biểu thống kê (2, 3, 10) — điều chỉnh ± và ghi chú"]].map(([k, nhan]) => (
+              <button key={k} onClick={() => setCheDoXem(k)}
+                className={"px-3 py-1.5 rounded-lg text-xs font-medium " + (cheDoXem === k ? "bg-slate-800 text-white" : "bg-white border border-slate-300 text-slate-700")}>
+                {nhan}
+              </button>
+            ))}
+          </div>
+        )}
+        {baoCao && cheDoXem === "theobieu" && <BangTheoBieuThongKe ky={ky} kyTruoc={kyTruoc} baoCao={baoCao} ds={dieuChinh} onDoi={setDieuChinh} />}
+        {baoCao && cheDoXem === "tonghop" && <BangBaoCaoChiTiet baoCao={baoCao} boQuayVong={boQuayVong} onDoiBoQuayVong={setBoQuayVong}
           chiTinhLanDauB10={chiTinhLanDauB10} onDoiChiTinhLanDauB10={setChiTinhLanDauB10} />}
         {!dangTai && ky.trangThai === "dang_mo" && (
           <div className="text-xs text-slate-400 mt-3">
