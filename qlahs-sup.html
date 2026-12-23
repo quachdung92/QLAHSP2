@@ -10903,6 +10903,42 @@ async function tinhBaoCaoKy(ky, kyTruoc) {
   return await tinhBaoCaoKyTuLog(ky, kyTruoc);
 }
 
+// ── Bộ nhớ tạm báo cáo kỳ + tải ngầm (2026-12-23, Dũng: "bấm cái là ra luôn"). Chỉ giữ trong bộ nhớ
+// của tab đang mở (F5 là mất). Mở kỳ đã có số: hiện ngay số cũ rồi TÍNH LẠI ở nền và thay bằng số mới
+// — số trong bộ nhớ không bao giờ được coi là chính thức (nút xuất file khoá tới khi tính xong).
+const _nhoBaoCaoKy = new Map(); // khoá "kỳ|kỳ trước" -> { data, luc, dang, batDau }
+function _khoaBaoCaoKy(ky, kyTruoc) { return ky.id + "|" + (kyTruoc?.id || ""); }
+function baoCaoKyDaNho(ky, kyTruoc) { return _nhoBaoCaoKy.get(_khoaBaoCaoKy(ky, kyTruoc)) || null; }
+function layBaoCaoKyMoi(ky, kyTruoc) {
+  const khoa = _khoaBaoCaoKy(ky, kyTruoc);
+  const o = _nhoBaoCaoKy.get(khoa) || {};
+  // Đang tính dở (vd tải ngầm) và mới bắt đầu < 20 giây → dùng chung, không tính 2 lần.
+  if (o.dang && Date.now() - o.batDau < 20000) return o.dang;
+  const batDau = Date.now();
+  const dang = tinhBaoCaoKy(ky, kyTruoc).then(data => {
+    if (_nhoBaoCaoKy.get(khoa)?.dang === dang) _nhoBaoCaoKy.set(khoa, { data, luc: batDau });
+    return data;
+  }).catch(err => {
+    const h = _nhoBaoCaoKy.get(khoa);
+    if (h?.dang === dang) _nhoBaoCaoKy.set(khoa, { data: h.data, luc: h.luc });
+    throw err;
+  });
+  _nhoBaoCaoKy.set(khoa, { data: o.data, luc: o.luc, dang, batDau });
+  return dang;
+}
+async function taiNgamBaoCaoKyCuoi() {
+  try {
+    const snap = await db.collection("kybaocao").orderBy("ngayBatDau", "desc").get();
+    const ds = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    const ky = ds.find(k => k.loai !== "luu_tru");
+    if (!ky) return;
+    const kyTruoc = timKyTruoc(ky, ds);
+    const h = baoCaoKyDaNho(ky, kyTruoc);
+    if (h?.data && Date.now() - h.luc < 3 * 60000) return; // số còn mới, khỏi tải lại
+    await layBaoCaoKyMoi(ky, kyTruoc);
+  } catch (e) { console.warn("Tải ngầm báo cáo kỳ lỗi:", e.message); }
+}
+
 const SO_MOI_TRUONG_TONG = [
   "an_khoi_to_moi", "tin_bao_khoi_to_len", "an_noi_khac_chuyen_den", "phuc_hoi_dieu_tra",
   "chuyenDenTu", "traVeTu", "khoiTaoTrucTiep", "tachVu", "tong",
@@ -17214,7 +17250,8 @@ async function xuatBaoCaoThangExcel(ky, baoCao, kyTruoc = null, dsKyGop = null, 
 // ngay cạnh số liệu để cán bộ tự điều chỉnh, không cần nhờ sửa code. Khoản được cộng THẲNG vào ô Biểu 2/3
 // (theo mã dòng) hoặc dòng TỔNG Biểu 10 (theo cột) — màn hình này và file Excel xuất ra đều đã gồm khoản đó.
 // Chỉ áp dụng cho kỳ đang xem, lưu ở kybaocao.dieuChinhSoLieu = [{bieu,ma,delta,lyDo}].
-function BangTheoBieuThongKe({ ky, kyTruoc, baoCao, ds, onDoi }) {
+const _nhoBieuTheoBaoCao = new WeakMap(); // baoCao -> Map(danh sách điều chỉnh -> kết quả Biểu 2/3/10)
+function BangTheoBieuThongKe({ ky, kyTruoc, baoCao, ds, onDoi, dangCapNhat }) {
   const [tab, setTab] = useState(2);
   const [kq, setKq] = useState(null);
   const [dangTai, setDangTai] = useState(true);
@@ -17227,12 +17264,16 @@ function BangTheoBieuThongKe({ ky, kyTruoc, baoCao, ds, onDoi }) {
   const dsKey = JSON.stringify(ds);
   useEffect(() => {
     let huy = false;
-    setDangTai(true); setLoi("");
+    setLoi("");
+    const nho = _nhoBieuTheoBaoCao.get(baoCao) || new Map();
+    if (nho.has(dsKey)) { setKq(nho.get(dsKey)); setDangTai(false); return; }
+    setDangTai(true);
+    if (dangCapNhat) return; // đợi số mới rồi mới dựng biểu, khỏi dựng 2 lần
     xuatBaoCaoThangExcel({ ...ky, dieuChinhSoLieu: ds }, baoCao, kyTruoc, null, false, { chiTraSoLieu: true })
-      .then(r => { if (!huy) { setKq(r); setDangTai(false); } })
+      .then(r => { nho.set(dsKey, r); _nhoBieuTheoBaoCao.set(baoCao, nho); if (!huy) { setKq(r); setDangTai(false); } })
       .catch(e => { console.error(e); if (!huy) { setLoi("Lỗi tính biểu: " + e.message); setDangTai(false); } });
     return () => { huy = true; };
-  }, [ky.id, dsKey]);
+  }, [ky.id, dsKey, baoCao, dangCapNhat]);
 
   const cuaDong = (bieu, ma) => dsSua.filter(x => x.bieu === bieu && x.ma === ma);
   const deltaDong = (bieu, ma) => cuaDong(bieu, ma).reduce((s, x) => s + (x.delta || 0), 0);
@@ -17349,8 +17390,11 @@ function BangTheoBieuThongKe({ ky, kyTruoc, baoCao, ds, onDoi }) {
 function KyChiTietModal({ ky, kyTruoc, onDong }) {
   const [dieuChinh, setDieuChinh] = useState(Array.isArray(ky.dieuChinhSoLieu) ? ky.dieuChinhSoLieu : []);
   const [cheDoXem, setCheDoXem] = useState("tonghop");
-  const [dangTai, setDangTai] = useState(true);
-  const [baoCao, setBaoCao] = useState(null);
+  const [daNho] = useState(() => baoCaoKyDaNho(ky, kyTruoc));
+  const [dangTai, setDangTai] = useState(!daNho?.data);
+  const [baoCao, setBaoCao] = useState(daNho?.data || null);
+  const [dangCapNhat, setDangCapNhat] = useState(true); // đang tính lại — số đang hiện chưa chắc mới nhất
+  const [lucTinh, setLucTinh] = useState(daNho?.data ? daNho.luc : null);
   const [loi, setLoi] = useState("");
   const [dangXuat, setDangXuat] = useState(false);
   const [loiXuat, setLoiXuat] = useState("");
@@ -17364,8 +17408,9 @@ function KyChiTietModal({ ky, kyTruoc, onDong }) {
 
   useEffect(() => {
     let huy = false;
-    tinhBaoCaoKy(ky, kyTruoc)
-      .then(bc => { if (!huy) { setBaoCao(bc); setDangTai(false); } })
+    setDangCapNhat(true);
+    layBaoCaoKyMoi(ky, kyTruoc)
+      .then(bc => { if (!huy) { setBaoCao(bc); setDangTai(false); setDangCapNhat(false); setLucTinh(Date.now()); } })
       .catch(err => { console.error(err); if (!huy) { setLoi("Lỗi khi tính báo cáo: " + err.message); setDangTai(false); } });
     return () => { huy = true; };
   }, [ky.id]);
@@ -17418,17 +17463,17 @@ function KyChiTietModal({ ky, kyTruoc, onDong }) {
             {loiXuat && <span className="text-xs text-red-600">{loiXuat}</span>}
             {baoCao && (
               <>
-              <button onClick={() => bamXuatExcel("rutgon")} disabled={!!dangXuat}
+              <button onClick={() => bamXuatExcel("rutgon")} disabled={!!dangXuat || dangCapNhat}
                       title="File gọn: Biểu 02, 03, 10 (mẫu ngành), 4, 7, 13 + danh sách trả ĐTBS / phục hồi / tạm đình chỉ trong kỳ"
                       className="bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50">
                 {dangXuat === "rutgon" ? "Đang xuất..." : "Xuất bản rút gọn"}
               </button>
-              <button onClick={() => bamXuatExcel("mauNganh")} disabled={!!dangXuat}
+              <button onClick={() => bamXuatExcel("mauNganh")} disabled={!!dangXuat || dangCapNhat}
                       title="Nạp số liệu THẲNG vào 6 file mẫu gốc ngành cấp (Import_template_Bieu_10238/10239/10242/10173/10302/10088.xlsx) — 6 file riêng, tải xuống lần lượt, import được trực tiếp vào phần mềm ngành, không cần copy-paste tay. Mặc định dùng số hệ thống tự tính — có ô tick riêng để dùng số đã chỉnh sửa (nếu đã từng 'Nhập lại...')."
                       className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50">
                 {dangXuat === "mauNganh" ? "Đang xuất 6 file..." : "⬇ Xuất mẫu ngành (import trực tiếp)"}
               </button>
-              <button onClick={() => bamXuatExcel("day")} disabled={!!dangXuat}
+              <button onClick={() => bamXuatExcel("day")} disabled={!!dangXuat || dangCapNhat}
                       className="bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50">
                 {dangXuat === "day" ? "Đang xuất..." : "Xuất Excel báo cáo tháng"}
               </button>
@@ -17440,7 +17485,7 @@ function KyChiTietModal({ ky, kyTruoc, onDong }) {
         {baoCao && (
           <div className="flex items-center gap-3 mb-4 -mt-2">
             <input ref={fileNhapLaiRef} type="file" accept=".xlsx,.xls" className="hidden" onChange={onChonFileNhapLai} />
-            <button onClick={() => fileNhapLaiRef.current?.click()} disabled={dangNhapLai}
+            <button onClick={() => fileNhapLaiRef.current?.click()} disabled={dangNhapLai || dangCapNhat}
                     title="Chọn file 'bản rút gọn' đã tải lên claude.ai sửa/bổ sung số liệu + ghi chú (sheet 'Ghi chú & Lịch sử chỉnh sửa') rồi tải về — hệ thống chỉ GHI NHỚ/ĐỐI CHIẾU, không đổi số liệu báo cáo nào."
                     className="bg-amber-500 hover:bg-amber-600 text-white rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50">
               {dangNhapLai ? "Đang đọc & đối chiếu..." : "📥 Nhập lại bản rút gọn đã chỉnh sửa"}
@@ -17466,6 +17511,11 @@ function KyChiTietModal({ ky, kyTruoc, onDong }) {
         )}
         {loi && <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg p-3 mb-4">{loi}</div>}
         {dangTai && <div className="text-sm text-slate-400">Đang tính toán số liệu (có thể mất vài giây)...</div>}
+        {baoCao && dangCapNhat && !loi && (
+          <div className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5 mb-3">
+            Đang hiện số tính lúc {new Date(lucTinh).toLocaleTimeString("vi-VN")} — đang cập nhật số mới nhất, xong sẽ tự thay. Nút xuất file mở khi cập nhật xong.
+          </div>
+        )}
         {baoCao && (
           <div className="flex items-center gap-2 mb-3">
             <span className="text-xs text-slate-500">Chế độ xem:</span>
@@ -17477,7 +17527,7 @@ function KyChiTietModal({ ky, kyTruoc, onDong }) {
             ))}
           </div>
         )}
-        {baoCao && cheDoXem === "theobieu" && <BangTheoBieuThongKe ky={ky} kyTruoc={kyTruoc} baoCao={baoCao} ds={dieuChinh} onDoi={setDieuChinh} />}
+        {baoCao && cheDoXem === "theobieu" && <BangTheoBieuThongKe dangCapNhat={dangCapNhat && !loi} ky={ky} kyTruoc={kyTruoc} baoCao={baoCao} ds={dieuChinh} onDoi={setDieuChinh} />}
         {baoCao && cheDoXem === "tonghop" && <BangBaoCaoChiTiet baoCao={baoCao} boQuayVong={boQuayVong} onDoiBoQuayVong={setBoQuayVong}
           chiTinhLanDauB10={chiTinhLanDauB10} onDoiChiTinhLanDauB10={setChiTinhLanDauB10} />}
         {!dangTai && ky.trangThai === "dang_mo" && (
@@ -26535,6 +26585,11 @@ function AppShell({ user }) {
   // thanh trên cùng).
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const chonTab = (id) => { setTab(id); setMobileNavOpen(false); };
+  // Tải ngầm báo cáo kỳ mới nhất: vài giây sau khi vào app, và ngay khi mở mục "Kỳ báo cáo".
+  useEffect(() => {
+    const t = setTimeout(taiNgamBaoCaoKyCuoi, tab === "ky" ? 0 : 4000);
+    return () => clearTimeout(t);
+  }, [tab === "ky"]);
 
   // h-[100dvh] (KHÔNG phải h-screen = 100vh) — trên trình duyệt di động thật, "100vh" tính theo
   // chiều cao viewport LỚN NHẤT (lúc thanh địa chỉ ẩn), luôn CAO HƠN phần thực sự nhìn thấy lúc mới
