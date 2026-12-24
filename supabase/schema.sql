@@ -280,6 +280,7 @@ create index "phienGiaoNhan_thoiDiemBatDau_idx" on "phienGiaoNhan" ("thoiDiemBat
 -- vụ án, tách bảng sẽ phức tạp hoá truy vấn "toàn bộ lịch sử 1 vụ" vốn rất hay dùng.
 -- ----------------------------------------------------------------------------
 create table "lichsuChuyenGiaiDoan" (
+  "canCuDinhChi" text not null default '',
   "id"                    text primary key default gen_random_uuid()::text,
   "maVuAn"                text not null references "vuan"("id"),
   "loaiSuKien"            text not null check ("loaiSuKien" in (

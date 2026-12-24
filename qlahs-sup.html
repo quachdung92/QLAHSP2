@@ -891,6 +891,38 @@ function chonBiCanChinh(bcList) {
 // KỲ LƯU TRỮ KHÔNG có trong bảng (rank = undefined) — sự kiện gán kỳ lưu trữ nằm NGOÀI mọi thống
 // kê tồn (theo chỉ đạo Dũng 2026-08-28). Dùng cho locBiCanTheoKy + tồn đầu/cuối kỳ. kybaocao rất
 // nhỏ (≈6 dòng) nên fetch thẳng mỗi lần, không cần cache.
+// ── Căn cứ đình chỉ -> dòng Biểu 2 (Điều tra/Truy tố) và Biểu 3 (Xét xử): [mã dòng vụ, mã dòng bị can].
+// null = biểu không có dòng vụ cho căn cứ đó. Nhãn được ghi vào cột "Căn cứ đình chỉ" của sheet
+// "DS đình chỉ" và công thức đếm theo đúng chuỗi này — đổi nhãn thì không cần sửa công thức.
+const CAN_CU_DINH_CHI = [
+  ["rut_don", "Bị hại rút yêu cầu khởi tố (K2 Đ155 BLTTHS)", { dieu_tra: [102, 119], truy_to: [302, 312], xet_xu: [53, 62] }],
+  ["khong_toi", "Không có sự việc phạm tội / không cấu thành tội phạm (K1,2 Đ157)", { dieu_tra: [103, 120], truy_to: [303, 313] }],
+  ["chua_tuoi", "Chưa đến tuổi chịu TNHS (K3 Đ157)", { dieu_tra: [104, 121], truy_to: [304, 314], xet_xu: [54, 63] }],
+  ["da_co_ban_an", "Hành vi đã có bản án/quyết định đình chỉ có hiệu lực (K4 Đ157)", { xet_xu: [55, 64] }],
+  ["thoi_hieu", "Hết thời hiệu truy cứu TNHS (K5 Đ157)", { dieu_tra: [105, 122], truy_to: [null, 315], xet_xu: [56, 65] }],
+  ["dai_xa", "Tội phạm đã được đại xá (K6 Đ157)", { xet_xu: [57, 66] }],
+  ["chet", "Người phạm tội đã chết (K7 Đ157)", { dieu_tra: [106, 123], truy_to: [null, 316], xet_xu: [58, 67] }],
+  ["tam_than", "Bị can mắc bệnh tâm thần", { dieu_tra: [107, 125], truy_to: [null, 317] }],
+  ["het_han_dt", "Hết thời hạn điều tra, không chứng minh được (điểm b K1 Đ230)", { dieu_tra: [108, 124] }],
+  ["k2d91", "Miễn TNHS theo K2 Đ91 BLHS", { dieu_tra: [109, 126], truy_to: [null, 318] }],
+  ["k1d29", "Miễn TNHS theo K1 Đ29 BLHS", { dieu_tra: [110, 127], truy_to: [305, 319] }],
+  ["k2d29", "Miễn TNHS theo K2 Đ29 BLHS", { dieu_tra: [112, 129], truy_to: [306, 320] }],
+  ["k3d29", "Miễn TNHS theo K3 Đ29 BLHS", { dieu_tra: [114, 131], truy_to: [307, 321] }],
+  ["khac", "Lý do khác", { truy_to: [null, 322], xet_xu: [59, 68] }],
+];
+const nhanCanCuDinhChi = (k) => (CAN_CU_DINH_CHI.find(c => c[0] === k) || [])[1] || "";
+const canCuTheoGiaiDoan = (gd) => CAN_CU_DINH_CHI.filter(c => c[2][gd]);
+// Điền các dòng căn cứ đình chỉ của 1 giai đoạn. Cột AJ sheet "DS đình chỉ {gđ}" = "Căn cứ đình chỉ".
+function datCanCuDinhChi(m, gd, vietTat, arr) {
+  const sn = `'DS đình chỉ ${vietTat}'`;
+  canCuTheoGiaiDoan(gd).forEach(([k, nhan, md]) => {
+    const [mdVu, mdBc] = md[gd];
+    const thuoc = (arr || []).filter(v => v._log?.canCuDinhChi === k);
+    if (mdVu) m.set(mdVu, _fc(`SUMIFS(${sn}!$A:$A,${sn}!$AJ:$AJ,"${nhan}")`, demVuTinh(thuoc)));
+    m.set(mdBc, _fc(`COUNTIFS(${sn}!$AJ:$AJ,"${nhan}",${sn}!$M:$M,"<>(Chưa có BC)")`, thuoc.reduce((t, v) => t + (v._soBiCan || 0), 0)));
+  });
+}
+
 // ── Đình chỉ RIÊNG bị can (2026-12-24, Dũng chốt) ──────────────────────────────────────────────
 // Bấm Hoàn thành → Đình chỉ → chọn MỘT PHẦN bị can ngay trên vụ gốc thì phần mềm tự tách hồ sơ phụ
 // (tach_vu.lyDoTach = "de_dinh_chi"). Số liệu phải là 0 VỤ, chỉ tính bị can:
@@ -903,21 +935,30 @@ const _msSK = (t) => !t ? 0 : (t.toMillis ? t.toMillis() : new Date(t).getTime()
 function layTachDinhChi() {
   if (_nhoTachDC && Date.now() - _nhoTachDC.luc < 10000) return _nhoTachDC.p;
   const p = (async () => {
-    const snap = await db.collection("lichsuChuyenGiaiDoan").where("loaiSuKien", "==", "tach_vu").where("lyDoTach", "==", "de_dinh_chi").get();
+    const snap = await db.collection("lichsuChuyenGiaiDoan").where("loaiSuKien", "==", "tach_vu").where("lyDoTach", "in", ["de_dinh_chi", "de_tam_dinh_chi"]).get();
     const ds = snap.docs.map(d => d.data()).filter(e => e.vuTachRa);
     if (!ds.length) return [];
     const subIds = ds.map(e => e.vuTachRa);
-    const [vuDocs, bcSub, bcGoc] = await Promise.all([
+    const [htDocs, vuDocs, bcSub, bcGoc] = await Promise.all([
+      chiaLoTruyVanIn("lichsuChuyenGiaiDoan", "maVuAn", subIds, q => q.where("loaiSuKien", "==", "hoan_thanh")),
       chiaLoTruyVanIn("vuan", firebase.firestore.FieldPath.documentId(), subIds),
       batchLayBiCanList(subIds),
       batchLayBiCanList([...new Set(ds.map(e => e.maVuAn))]),
     ]);
     const vu = new Map(vuDocs.map(d => [d.id, d.data()]));
-    return ds.filter(e => { const v = vu.get(e.vuTachRa); return v && !v.daXoa && v.trangThai === "dinh_chi"; }).map(e => {
+    // Căn theo SỰ KIỆN đình chỉ/tạm đình chỉ đầu tiên của hồ sơ phụ, không theo trạng thái hiện tại —
+    // phục hồi về sau không được làm đổi số của kỳ đã đình chỉ.
+    const htDau = new Map();
+    htDocs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => _msSK(a.thoiDiemGhi) - _msSK(b.thoiDiemGhi)).forEach(h => {
+      const e = ds.find(x => x.vuTachRa === h.maVuAn);
+      const loai = e?.lyDoTach === "de_tam_dinh_chi" ? "tam_dinh_chi" : "dinh_chi";
+      if (e && h.hinhThucHoanThanh === loai && !htDau.has(h.maVuAn)) htDau.set(h.maVuAn, h.id);
+    });
+    return ds.filter(e => { const v = vu.get(e.vuTachRa); return v && !v.daXoa && htDau.has(e.vuTachRa); }).map(e => {
       const conOGoc = new Set((bcGoc[e.maVuAn] || []).flatMap(b => [b.id, b.nhomBiCanId]).filter(Boolean));
       // bản sao "ở cả 2 vụ" không trả về vụ gốc (người đó vẫn đang đứng ở vụ gốc)
       const bc = (bcSub[e.vuTachRa] || []).filter(b => !b.nhomBiCanId || !conOGoc.has(b.nhomBiCanId));
-      return { goc: e.maVuAn, sub: e.vuTachRa, den: e.denGiaiDoan, kyId: e.kyThongKe, ghi: _msSK(e.thoiDiemGhi), bc };
+      return { htId: htDau.get(e.vuTachRa), goc: e.maVuAn, sub: e.vuTachRa, den: e.denGiaiDoan, kyId: e.kyThongKe, ghi: _msSK(e.thoiDiemGhi), bc };
     });
   })();
   _nhoTachDC = { p, luc: Date.now() };
@@ -5452,6 +5493,7 @@ function HoanThanhVuAnModal({ vuAnId, onDong, onXong }) {
   const [hinhThuc, setHinhThuc] = useState("da_xet_xu");
   const [ngay, setNgay] = useState("");
   const [soQuyetDinh, setSoQuyetDinh] = useState("");
+  const [canCu, setCanCu] = useState("");
   const [noiChuyenDen, setNoiChuyenDen] = useState("");
   const [ghiChu, setGhiChu] = useState("");
   // { [bcId]: "chuyen_han" | "o_lai" | "sao_chep" } — mặc định TẤT CẢ "chuyen_han" (áp hình thức
@@ -5512,6 +5554,8 @@ function HoanThanhVuAnModal({ vuAnId, onDong, onXong }) {
     }
     if (hinhThuc === "chuyen_di" && !noiChuyenDen.trim()) { hd.setLoi("Cần nhập nơi chuyển đến."); return; }
     if (laTdcDc && biCanList.length > 0 && idsChuyenHan.size + idsSaoChep.size === 0) { hd.setLoi("Cần chọn ít nhất 1 bị can thuộc diện."); return; }
+    const canCuDinhChi = hinhThuc === "dinh_chi" ? canCu : "";
+    if (hinhThuc === "dinh_chi" && !nhanCanCuDinhChi(canCu)) { hd.setLoi("Cần chọn căn cứ đình chỉ (để điền dòng lý do trên biểu)."); return; }
 
     hd.batDauXacNhanKy(async (kyId) => {
       // Cổng kỳ lưu trữ (Dũng chốt 28/11/2026, vụ 2511_0027) — xem congKyLuuTru.
@@ -5546,7 +5590,7 @@ function HoanThanhVuAnModal({ vuAnId, onDong, onXong }) {
         });
         batch.set(db.collection("lichsuChuyenGiaiDoan").doc(), taoSuKien({
           maVuAn: vuAn.id, loaiSuKien: "hoan_thanh", hinhThucHoanThanh: hinhThuc,
-          soQuyetDinh: soQuyetDinh.trim(),
+          soQuyetDinh: soQuyetDinh.trim(), canCuDinhChi,
           ngaySuKien, kyThongKe: kyId, ghiChu, nguoiThucHien, thoiDiemGhi: now,
         }));
         await batch.commit();
@@ -5571,11 +5615,11 @@ function HoanThanhVuAnModal({ vuAnId, onDong, onXong }) {
           vuGoc: vuAn, biCanTachIds: idsChuyenHan, biCanSaoChepIds: idsSaoChep, biCanList,
           trangThaiVuMoi: hinhThuc, nguoiThucHien,
         });
-        if (hinhThuc === "dinh_chi") {
+        {
           const ten = biCanList.filter(b => idsChuyenHan.has(b.id)).map(b => `${b.hoTen || ""}${b.namSinh ? ` (${b.namSinh})` : ""}`).join("; ");
           if (ten) batch.update(db.collection("vuan").doc(vuAn.id), {
             ghiChu: (vuAn.ghiChu ? vuAn.ghiChu + "\n" : "") +
-              `Đã đình chỉ bị can ${ten} ở giai đoạn ${NHAN_GIAI_DOAN[vuAn.coQuanThuLy]} ngày ${fmtDate(ngaySuKien)}${soQuyetDinh.trim() ? `, số QĐ ${soQuyetDinh.trim()}` : ""}; hồ sơ tách: ${maVuMoi}.`,
+              `Đã ${hinhThuc === "tam_dinh_chi" ? "tạm đình chỉ" : "đình chỉ"} bị can ${ten}${canCuDinhChi ? ` (${nhanCanCuDinhChi(canCuDinhChi)})` : ""} ở giai đoạn ${NHAN_GIAI_DOAN[vuAn.coQuanThuLy]} ngày ${fmtDate(ngaySuKien)}${soQuyetDinh.trim() ? `, số QĐ ${soQuyetDinh.trim()}` : ""}; hồ sơ tách: ${maVuMoi}.`,
           });
         }
         batch.update(db.collection("vuan").doc(maVuMoi), {
@@ -5589,7 +5633,7 @@ function HoanThanhVuAnModal({ vuAnId, onDong, onXong }) {
         }));
         batch.set(db.collection("lichsuChuyenGiaiDoan").doc(), taoSuKien({
           maVuAn: maVuMoi, loaiSuKien: "hoan_thanh", hinhThucHoanThanh: hinhThuc,
-          soQuyetDinh: soQuyetDinh.trim(),
+          soQuyetDinh: soQuyetDinh.trim(), canCuDinhChi,
           ngaySuKien, kyThongKe: kyId, ghiChu, nguoiThucHien, thoiDiemGhi: now,
         }));
         await batch.commit();
@@ -5641,6 +5685,13 @@ function HoanThanhVuAnModal({ vuAnId, onDong, onXong }) {
       <NhapNgay value={ngay} onChange={e => setNgay(e.target.value)} onTachSo={setSoQuyetDinh} className={oInput + " mb-3"} />
       <label className="text-xs text-slate-500 block mb-1">{NHAN_SO_QUYET_DINH_HOAN_THANH[hinhThuc]}</label>
       <input value={soQuyetDinh} onChange={e => setSoQuyetDinh(e.target.value)} className={oInput + " mb-3"} />
+      {hinhThuc === "dinh_chi" && (<>
+        <label className="text-xs text-slate-500 block mb-1">Căn cứ đình chỉ</label>
+        <select value={canCu} onChange={e => setCanCu(e.target.value)} className={oInput + " mb-3"}>
+          <option value="">— chọn căn cứ —</option>
+          {canCuTheoGiaiDoan(vuAn.coQuanThuLy).map(([k, nhan]) => <option key={k} value={k}>{nhan}</option>)}
+        </select>
+      </>)}
       <label className="text-xs text-slate-500 block mb-1">Ghi chú</label>
       <textarea value={ghiChu} onChange={e => setGhiChu(e.target.value)} rows={2} className={oInput + " mb-4"} />
       <div className="flex justify-end gap-2">
@@ -9622,19 +9673,21 @@ function taoMaXacNhanNgauNhien(soKyTu = 4) {
 // xuất Excel. Dữ liệu `lichSu` do component cha truyền xuống (đã onSnapshot nên tự cập nhật sau khi lưu).
 function LichSuPhongToModal({ vuAn, lichSu, biCanList, onDong }) {
   const [suaId, setSuaId] = useState(null);
-  const [form, setForm] = useState({ ngay: "", soQd: "", ghiChu: "" });
+  const [form, setForm] = useState({ ngay: "", soQd: "", ghiChu: "", canCu: "" });
   const [dangLuu, setDangLuu] = useState(false);
   const [loi, setLoi] = useState("");
   const tenGd = (g) => (g ? (NHAN_GIAI_DOAN[g] || g) : "—");
   const batDauSua = (ls) => {
     setSuaId(ls.id); setLoi("");
-    setForm({ ngay: ls.ngaySuKien ? toInputDate(ls.ngaySuKien) : "", soQd: ls.soQuyetDinh || "", ghiChu: ls.ghiChu || "" });
+    setForm({ ngay: ls.ngaySuKien ? toInputDate(ls.ngaySuKien) : "", soQd: ls.soQuyetDinh || "", ghiChu: ls.ghiChu || "", canCu: ls.canCuDinhChi || "" });
   };
+  const laDinhChi = (ls) => ls.loaiSuKien === "hoan_thanh" && ls.hinhThucHoanThanh === "dinh_chi";
   const luu = async () => {
     setDangLuu(true); setLoi("");
     try {
       const patch = { soQuyetDinh: form.soQd.trim(), ghiChu: form.ghiChu.trim() };
       if (form.ngay) patch.ngaySuKien = new Date(form.ngay + "T00:00:00");
+      if (lichSu.some(x => x.id === suaId && laDinhChi(x))) patch.canCuDinhChi = form.canCu;
       await db.collection("lichsuChuyenGiaiDoan").doc(suaId).update(patch);
       setSuaId(null);
     } catch (e) { setLoi("Lưu thất bại: " + e.message); }
@@ -9693,7 +9746,14 @@ function LichSuPhongToModal({ vuAn, lichSu, biCanList, onDong }) {
                         {dangSua ? <NhapNgay value={form.ngay} onChange={e => setForm(f => ({ ...f, ngay: e.target.value }))} className={inp} />
                                  : <span className="text-slate-500">{fmtDate(ls.ngaySuKien)}</span>}
                       </td>
-                      <td className="p-2"><Badge>{moTaLoaiSuKien(ls)}</Badge></td>
+                      <td className="p-2"><Badge>{moTaLoaiSuKien(ls)}</Badge>
+                        {laDinhChi(ls) && (dangSua ? (
+                          <select value={form.canCu} onChange={e => setForm(f => ({ ...f, canCu: e.target.value }))} className={inp + " mt-1"}>
+                            <option value="">— căn cứ đình chỉ —</option>
+                            {canCuTheoGiaiDoan(vuAn.coQuanThuLy).map(([k, nhan]) => <option key={k} value={k}>{nhan}</option>)}
+                          </select>
+                        ) : <div className={ls.canCuDinhChi ? "text-slate-500 mt-1" : "text-amber-600 mt-1"}>{nhanCanCuDinhChi(ls.canCuDinhChi) || "Chưa chọn căn cứ"}</div>)}
+                      </td>
                       <td className="p-2 text-slate-500 whitespace-nowrap">
                         {ls.tuGiaiDoan || ls.denGiaiDoan ? `${tenGd(ls.tuGiaiDoan)} → ${tenGd(ls.denGiaiDoan)}` : "—"}
                       </td>
@@ -10624,7 +10684,7 @@ async function vuAnTuLogDocs(logDocs, kyRankMap = null) {
     const bcChinh = bcListDung.length ? chonBiCanChinh(bcListDung) : null;
     const toiDanhChinh = bcChinh?.toiDanh?.[0] || "";
     return {
-      ...vu, _log: l, _logId: d.id, _bcKyGioiHan: l.kyThongKe, _bcLoaiDC: loaiDC, ...(hs ? { _dcBiCan: true } : {}),
+      ...vu, _log: l, _logId: d.id, _bcKyGioiHan: l.kyThongKe, _bcLoaiDC: loaiDC, ...(hs && l.loaiSuKien === "tach_vu" ? { _dcBiCan: true } : {}),
       _soBiCan: bcListDung.length, _toiDanhChinh: toiDanhChinhCuaVu(vu, toiDanhChinh),
       // Tổng bị can HIỆN TẠI (live, không lọc cutoff) + chính danh sách gốc — dùng để hiển thị
       // "cũ (trả ĐTBS)/mới" ở tab "Kết thúc điều tra"/"Kết thúc truy tố" (Án đã giải quyết), nơi
@@ -10857,7 +10917,7 @@ async function tinhBaoCaoKyTuLog(ky, kyTruoc) {
     const hoanThanhTheoGD = { da_xet_xu: 0, chuyen_di: 0, tam_dinh_chi: 0, dinh_chi: 0, an_huy: 0 };
     const dsHoanThanhTheoGD = { da_xet_xu: [], chuyen_di: [], tam_dinh_chi: [], dinh_chi: [], an_huy: [] };
     const tachDC = await layTachDinhChi();
-    const hoSoDC = new Set(tachDC.map(t => t.sub));
+    const htPhu = new Set(tachDC.map(t => t.htId));
     await Promise.all(hoanThanhSnap.docs.map(async d => {
       const l = d.data();
       const [vuDoc, bcByVu] = await Promise.all([
@@ -10868,7 +10928,7 @@ async function tinhBaoCaoKyTuLog(ky, kyTruoc) {
       const bcTheoKy = locBiCanTheoKy(bcByVu[l.maVuAn] || [], l.kyThongKe, bcKyKhoiToRa, kyRankMap);
       const loaiDC = new Set(bcTheoKy.filter(b => !_conThuocGocTaiSuKien(b, l)).map(b => b.id));
       const bcLoc = bcTheoKy.filter(b => !loaiDC.has(b.id));
-      const laPhu = l.hinhThucHoanThanh === "dinh_chi" && hoSoDC.has(l.maVuAn);
+      const laPhu = htPhu.has(d.id);
       const bcChinh = bcLoc.length ? chonBiCanChinh(bcLoc) : null;
       const entry = { id: vuDoc.id, ...vuDoc.data(), _log: l, _logId: d.id, _soBiCan: bcLoc.length,
         _toiDanhChinh: toiDanhChinhCuaVu(vuDoc.data(), bcChinh?.toiDanh?.[0] || ""), _bcLoaiDC: loaiDC, ...(laPhu ? { _dcBiCan: true } : {}) };
@@ -12752,7 +12812,7 @@ function tinhBieu10(ky, kyTruoc, baoCao, biCanByVu, danhMuc, bcKyKhoiToMap = new
     const C28 = demVuTinh(vuCoD(dt.hoanThanh?.dinh_chi || [], D));
     const C29 = dt_dcBc.length;
     const C30 = dt_dcBc.filter(bc => bc.loaiBiCan === "phap_nhan").length;
-    const C31 = vuCoD(dt.hoanThanh?.tam_dinh_chi || [], D).length;
+    const C31 = demVuTinh(vuCoD(dt.hoanThanh?.tam_dinh_chi || [], D));
     const C32 = bcCoD(dt.hoanThanh?.tam_dinh_chi || [], D).length;
 
     // ── Truy tố ──
@@ -12823,7 +12883,7 @@ function tinhBieu10(ky, kyTruoc, baoCao, biCanByVu, danhMuc, bcKyKhoiToMap = new
     const C53 = demVuTinh(vuCoD(tt.hoanThanh?.dinh_chi || [], D));
     const C54 = tt_dcBc.length;
     const C55 = tt_dcBc.filter(bc => bc.loaiBiCan === "phap_nhan").length;
-    const C56 = vuCoD(tt.hoanThanh?.tam_dinh_chi || [], D).length;
+    const C56 = demVuTinh(vuCoD(tt.hoanThanh?.tam_dinh_chi || [], D));
     const C57 = bcCoD(tt.hoanThanh?.tam_dinh_chi || [], D).length;
 
     // C58/C59 "VKS trả hồ sơ ĐTBS" — CHỈ tính TRẢ TRỰC TIẾP (loại round-trip XX→TT→ĐT + vụ cũng
@@ -12857,7 +12917,7 @@ function tinhBieu10(ky, kyTruoc, baoCao, biCanByVu, danhMuc, bcKyKhoiToMap = new
     const C66 = demVuTinh(vuCoD(xx.hoanThanh?.dinh_chi || [], D));
     const C67 = xx_dcBc.length;
     const C68 = xx_dcBc.filter(bc => bc.loaiBiCan === "phap_nhan").length;
-    const C69 = vuCoD(xx.hoanThanh?.tam_dinh_chi || [], D).length;
+    const C69 = demVuTinh(vuCoD(xx.hoanThanh?.tam_dinh_chi || [], D));
     const C70 = bcCoD(xx.hoanThanh?.tam_dinh_chi || [], D).length;
 
     const xx_traDiBc = bcCoD(xx.traDi || [], D);
@@ -13834,7 +13894,8 @@ function tinhBieu2(baoCao, biCanByVu, tongC6, dtChuyenDi_LanDau, ttChuyenDi_LanD
   m.set(98, _fc(_cfBcCrit("DS ĐT chuyển TT", "AC", "có"), demBcTruong(dt.chuyenDi, "dangVienGiuChucVu", true)));
   m.set(100, _fc(_sumSheetA("DS đình chỉ ĐT"), demVuTinh(dt.hoanThanh?.dinh_chi)));
   m.set(117, _fc(demBcSheet("DS đình chỉ ĐT"), soBc(dt.hoanThanh?.dinh_chi)));
-  m.set(134, _fc(_sumSheetA("DS tạm đình chỉ ĐT"), (dt.hoanThanh?.tam_dinh_chi || []).length));
+  datCanCuDinhChi(m, "dieu_tra", "ĐT", dt.hoanThanh?.dinh_chi);
+  m.set(134, _fc(_sumSheetA("DS tạm đình chỉ ĐT"), demVuTinh(dt.hoanThanh?.tam_dinh_chi)));
   m.set(141, _fc(demBcSheet("DS tạm đình chỉ ĐT"), soBc(dt.hoanThanh?.tam_dinh_chi)));
   m.set(154, _fc(_sumSheetA("DS tồn cuối kỳ ĐT"), baoCao.dieu_tra.tonCuoiKy));
   m.set(156, _fc(demBcSheet("DS tồn cuối kỳ ĐT"), baoCao.dieu_tra.tonCuoiBiCanKy));
@@ -13948,7 +14009,8 @@ function tinhBieu2(baoCao, biCanByVu, tongC6, dtChuyenDi_LanDau, ttChuyenDi_LanD
     soBc(tt.chuyenDi) - soBc(ttChuyenDi_LanDau)));
   m.set(300, _fc(_sumSheetA("DS đình chỉ TT"), demVuTinh(tt.hoanThanh?.dinh_chi)));
   m.set(310, _fc(demBcSheet("DS đình chỉ TT"), soBc(tt.hoanThanh?.dinh_chi)));
-  m.set(326, _fc(_sumSheetA("DS tạm đình chỉ TT"), (tt.hoanThanh?.tam_dinh_chi || []).length));
+  datCanCuDinhChi(m, "truy_to", "TT", tt.hoanThanh?.dinh_chi);
+  m.set(326, _fc(_sumSheetA("DS tạm đình chỉ TT"), demVuTinh(tt.hoanThanh?.tam_dinh_chi)));
   m.set(332, _fc(demBcSheet("DS tạm đình chỉ TT"), soBc(tt.hoanThanh?.tam_dinh_chi)));
   m.set(344, _fc(_sumSheetA("DS tồn cuối kỳ TT"), baoCao.truy_to.tonCuoiKy));
   m.set(346, _fc(demBcSheet("DS tồn cuối kỳ TT"), baoCao.truy_to.tonCuoiBiCanKy));
@@ -13975,7 +14037,7 @@ function tinhBieu2(baoCao, biCanByVu, tongC6, dtChuyenDi_LanDau, ttChuyenDi_LanD
   // được bị can"; vụ CÓ bị can → D136 "Không biết rõ bị can đang ở đâu" (Dũng chốt). D137-D140 = 0.
   const _tdcDt = dt.hoanThanh?.tam_dinh_chi || [];
   m.set(135, _fc(`COUNTIF('DS tạm đình chỉ ĐT'!$M:$M,"(Chưa có BC)")`, _tdcDt.filter(v => !(v._soBiCan > 0)).length));
-  m.set(136, _fc(`${_cRef(134)}-${_cRef(135)}`, _tdcDt.filter(v => v._soBiCan > 0).length));
+  m.set(136, _fc(`${_cRef(134)}-${_cRef(135)}`, _tdcDt.filter(v => v._soBiCan > 0 && !v._dcBiCan).length));
   [137, 138, 139, 140].forEach(md => m.set(md, 0));
   // D141=D142+D143+D144+D146 (bị can CQĐT tạm đình chỉ) / D332=D333+..+D337 (bị can VKS tạm đình
   // chỉ): mọi bị can → dòng "không biết rõ bị can đang ở đâu" (cùng quy ước D136).
@@ -14065,7 +14127,8 @@ function tinhBieu3(baoCao, ttChuyenDi_LanDau, xxTraDi_KhongLapKy, tongC60, tongC
   m.set(35, _fc(demBcSheet("DS đã xét xử XX"), soBc(xx.hoanThanh?.da_xet_xu)));
   m.set(52, _fc(_sumSheetA("DS đình chỉ XX"), demVuTinh(xx.hoanThanh?.dinh_chi)));
   m.set(61, _fc(demBcSheet("DS đình chỉ XX"), soBc(xx.hoanThanh?.dinh_chi)));
-  m.set(70, _fc(_sumSheetA("DS tạm đình chỉ XX"), (xx.hoanThanh?.tam_dinh_chi || []).length));
+  datCanCuDinhChi(m, "xet_xu", "XX", xx.hoanThanh?.dinh_chi);
+  m.set(70, _fc(_sumSheetA("DS tạm đình chỉ XX"), demVuTinh(xx.hoanThanh?.tam_dinh_chi)));
   m.set(76, _fc(demBcSheet("DS tạm đình chỉ XX"), soBc(xx.hoanThanh?.tam_dinh_chi)));
   m.set(84, _fc(_sumSheetA("DS tồn cuối kỳ XX"), baoCao.xet_xu.tonCuoiKy));
   m.set(86, _fc(demBcSheet("DS tồn cuối kỳ XX"), baoCao.xet_xu.tonCuoiBiCanKy));
@@ -17386,7 +17449,8 @@ async function xuatBaoCaoThangExcel(ky, baoCao, kyTruoc = null, dsKyGop = null, 
       (vu) => [_phucHoiIds.has(vu.id) ? "Vụ đã phục hồi cùng kỳ (đang tồn) — báo cáo không tính TĐC" : ""]);
 
     add(`DS đình chỉ ${gs}`,
-      d.hoanThanh?.dinh_chi||[], ["Ngày ĐC", "Số QĐ ĐC"], _ngaySoQD);
+      d.hoanThanh?.dinh_chi||[], ["Ngày ĐC", "Số QĐ ĐC"], _ngaySoQD,
+      undefined, undefined, ["Căn cứ đình chỉ"], v => [nhanCanCuDinhChi(v._log?.canCuDinhChi)]);
 
     add(`DS án huỷ ${gs}`,
       d.hoanThanh?.an_huy||[], ["Ngày huỷ", "Số QĐ"], _ngaySoQD);
